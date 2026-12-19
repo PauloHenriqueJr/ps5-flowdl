@@ -3,4 +3,6 @@
 *.o
 *.tmp
 src/web_ui.h
+src/icon_png.h
+web/icon0.png
 .DS_Store

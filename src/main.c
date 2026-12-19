@@ -53,6 +53,8 @@ int main(void) {
     pthread_create(&th_worker, NULL, engine_worker_thread, NULL);
     pthread_create(&th_server, NULL, http_server_thread, NULL);
 
+    launcher_install_tile();
+
     while (g_running) {
         sleep(1);
     }

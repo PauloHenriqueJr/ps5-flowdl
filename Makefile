@@ -5,28 +5,32 @@ export LLVM_CONFIG
 
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
-VERSION := 1.0.0
+VERSION := 1.1.0
 ELF := FlowDL_v$(VERSION).elf
 SHA := $(ELF).sha256
 
-SRCS := src/main.c src/util.c src/engine.c src/server.c
+SRCS := src/main.c src/util.c src/engine.c src/server.c src/launcher.c
 CFLAGS := -O2 -Wall -Wextra -Isrc -D_GNU_SOURCE
-LDFLAGS := -lSceNet -lSceSsl -lSceHttp -lSceNotification -lpthread
+LDFLAGS := -lSceNet -lSceSsl -lSceHttp -lSceNotification -lSceAppInstUtil -lpthread
 
-.PHONY: all clean ui
+.PHONY: all clean ui icon
 
-all: ui $(ELF) $(SHA)
+all: ui icon $(ELF) $(SHA)
 
 ui: src/web_ui.h
+icon: src/icon_png.h
 
 src/web_ui.h: web/index.html tools_gen_ui.py
 	python3 tools_gen_ui.py
 
-$(ELF): $(SRCS) src/common.h src/web_ui.h
+src/icon_png.h: tools_gen_icon.py
+	python3 tools_gen_icon.py
+
+$(ELF): $(SRCS) src/common.h src/web_ui.h src/icon_png.h
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(LDFLAGS)
 
 $(SHA): $(ELF)
 	shasum -a 256 $(ELF) > $(SHA)
 
 clean:
-	rm -f $(ELF) $(SHA) src/web_ui.h
+	rm -f $(ELF) $(SHA) src/web_ui.h src/icon_png.h web/icon0.png

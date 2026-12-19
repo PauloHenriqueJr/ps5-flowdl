@@ -6,8 +6,9 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.0.0"
+#define FLOWDL_VERSION      "1.1.0"
 #define FLOWDL_PORT         8135
+#define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"
 #define FLOWDL_QUEUE_FILE   "/data/flowdl/queue.json"
 #define FLOWDL_SETTINGS_FILE "/data/flowdl/settings.json"
@@ -15,6 +16,7 @@
 #define FLOWDL_PID_FILE     "/data/flowdl/flowdl.pid"
 
 #define MAX_DOWNLOADS       64
+#define MAX_CONNS           64
 #define MAX_URL_LEN         2048
 #define MAX_PATH_LEN        512
 #define MAX_NAME_LEN        256
@@ -22,8 +24,10 @@
 #define MAX_REFERER_LEN     512
 #define MAX_REDIR_HOPS      8
 
-#define IO_BUF_SIZE         (2 * 1024 * 1024) /* 2 MB buffered sequential write */
+#define IO_BUF_SIZE         (2 * 1024 * 1024) /* 2 MB sequential write buffer */
+#define SEG_FLUSH_SIZE      (1 * 1024 * 1024) /* 1 MB per-worker flush burst */
 #define RECV_CHUNK_SIZE     (256 * 1024)      /* 256 KB network read */
+#define MIN_MULTI_SIZE      (4 * 1024 * 1024) /* 4 MB threshold for multi-conn */
 
 typedef enum {
     DL_STATE_QUEUED = 0,
@@ -64,6 +68,8 @@ typedef struct {
     volatile int cancel_req;
     volatile int delete_file_req;
     volatile int active_req_id; /* sceHttp request id for instant abort */
+    volatile int worker_reqs[MAX_CONNS];
+    bool     has_segments;
 } DownloadItem;
 
 typedef struct {
@@ -124,5 +130,8 @@ void   *engine_worker_thread(void *arg);
 
 /* server.c */
 void   *http_server_thread(void *arg);
+
+/* launcher.c */
+int     launcher_install_tile(void);
 
 #endif

@@ -10,10 +10,12 @@ Gerenciador de downloads direto e painel web nativo para consoles PlayStation 5 
 
 ## Principais recursos
 
-- **Painel web completo na porta `8135`:** acessível por qualquer celular, tablet ou computador na mesma rede em `http://<IP-do-PS5>:8135/` (ou pelo navegador do próprio console), sem conflitar com outros payloads (`8130` / `9056`).
-- **Fluxo sequencial anti-travamento para USB:** ao detectar destino em `/mnt/usb0`, `/mnt/usb1` ou `/usb`, o FlowDL grava em fluxo sequencial com buffer de **2 MB em RAM**, evitando o travamento de I/O aleatório em discos USB/exFAT que ocorre com dezenas de conexões paralelas.
-- **Pausa e cancelamento instantâneos:** aborta a requisição ativa diretamente via `sceHttpAbortRequestForce` e checa os flags de controle a cada bloco lido — sem precisar clicar várias vezes para parar um download.
-- **Retomada real (Resume):** persiste a fila em `/data/flowdl/queue.json` de forma atômica (`.tmp` → `rename`) e retoma arquivos `.flowpart` usando `Range: bytes=<offset>-`.
+- **Atalho nativo na aba Mídia do PS5 (`FLWD00001`):** ao iniciar, o FlowDL registra automaticamente um atalho na aba **Mídia** do console com ícone próprio, abrindo o painel em `http://127.0.0.1:8135/`.
+- **QR Code offline para celular:** gera automaticamente o QR Code do endereço `http://<IP-do-PS5>:8135/` direto no painel (sem depender de CDN externa), além do botão **Copiar link** para enviar downloads pelo celular.
+- **Multi-conexão de até 64 conexões simultâneas:** escolha `Auto`, `1`, `4`, `8`, `16`, `32` ou **`64` conexões** diretamente no painel, funcionando tanto no **SSD interno (`/data`)** quanto no **SSD/HD externo USB (`/mnt/usb0`, `/mnt/usb1`, `/mnt/ext0`)**.
+- **Escrita serializada em blocos de 1 MB (anti-travamento USB/exFAT):** cada worker preenche seu próprio buffer de 1 MB em RAM e descarrega sob mutex único via `pwrite()`, evitando o travamento de escrita aleatória pequena no USB.
+- **Pausa e cancelamento instantâneos:** aborta **todas** as requisições ativas simultaneamente via `sceHttpAbortRequestForce`.
+- **Retomada real (Resume):** persiste a fila em `/data/flowdl/queue.json` e o progresso exato de cada segmento em `/data/flowdl/seg_<id>.bin`.
 - **Proteção contra links de página web:** detecta respostas `text/html` e exibe um erro claro em português em vez de baixar lixo ou travar a fila.
 - **Verificação de espaço livre em tempo real:** exibe uso e espaço disponível de `/data`, `/mnt/usb0` e `/mnt/usb1` e bloqueia downloads que não cabem no destino.
 - **Navegador de arquivos e logs ao vivo:** navegue pelas pastas do console e acompanhe `/data/flowdl/flowdl.log` diretamente pelo painel.
@@ -31,7 +33,7 @@ O FlowDL resolve isso usando:
 
 ## Instalação no PS5
 
-1. Baixe `FlowDL_v1.0.0.elf` (e opcionalmente `FlowDL_v1.0.0.elf.sha256`) na página de [Releases](https://github.com/PauloHenriqueJr/ps5-flowdl/releases/latest).
+1. Baixe `FlowDL_v1.1.0.elf` (e opcionalmente `FlowDL_v1.1.0.elf.sha256`) na página de [Releases](https://github.com/PauloHenriqueJr/ps5-flowdl/releases/latest).
 2. Envie o arquivo pelo seu payload loader preferido (ou gerencie pelo Payload Manager).
 3. Ao iniciar, o console exibirá uma notificação com o endereço do painel:
    ```

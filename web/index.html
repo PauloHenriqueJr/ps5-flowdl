@@ -6,45 +6,47 @@
 <title>FlowDL — PS5 Download Manager</title>
 <style>
   :root {
-    --bg: #0b0e14;
-    --surface: #121722;
-    --surface-2: #192130;
-    --border: #253047;
-    --text: #eef2f8;
-    --muted: #8a97b1;
+    --bg: #070a10;
+    --surface: #0f1520;
+    --surface-2: #161f30;
+    --border: #233049;
+    --text: #eef3fb;
+    --muted: #8a9ab8;
     --accent: #3b82f6;
     --accent-2: #2563eb;
+    --cyan: #06b6d4;
     --ok: #22c55e;
     --warn: #f59e0b;
     --err: #ef4444;
-    --radius: 12px;
+    --radius: 14px;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(circle at top right, #142038 0%, var(--bg) 48%);
+    background: radial-gradient(circle at top right, #112240 0%, var(--bg) 52%);
     color: var(--text);
     min-height: 100vh;
   }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 64px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 20px 16px 72px; }
   header {
     display: flex; align-items: center; justify-content: space-between;
     gap: 12px; flex-wrap: wrap; margin-bottom: 18px;
   }
   .brand { display: flex; align-items: center; gap: 12px; }
   .logo {
-    width: 40px; height: 40px; border-radius: 10px;
-    background: linear-gradient(135deg, #3b82f6, #06b6d4);
+    width: 44px; height: 44px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--cyan));
     display: grid; place-items: center; font-weight: 800; font-size: 18px;
-    box-shadow: 0 8px 24px rgba(59,130,246,.32);
+    box-shadow: 0 10px 26px rgba(59,130,246,.35);
   }
-  h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
   .sub { font-size: 12px; color: var(--muted); }
+  .head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pill {
     display: inline-flex; align-items: center; gap: 8px;
     background: var(--surface); border: 1px solid var(--border);
-    padding: 6px 12px; border-radius: 999px; font-size: 12px; color: var(--muted);
+    padding: 7px 13px; border-radius: 999px; font-size: 12px; color: var(--muted);
   }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .dot.off { background: var(--err); }
@@ -55,49 +57,66 @@
   }
   nav.tabs button {
     background: transparent; border: 1px solid transparent; color: var(--muted);
-    padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px;
+    padding: 8px 15px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 13px;
   }
   nav.tabs button.active {
     background: var(--surface-2); color: var(--text); border-color: var(--border);
   }
 
   .card {
-    background: rgba(18, 23, 34, .92); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
+    background: rgba(15, 21, 32, .94); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px; margin-bottom: 14px;
   }
+  .hero-grid {
+    display: grid; grid-template-columns: 1fr 220px; gap: 14px; margin-bottom: 16px;
+  }
+  @media (max-width: 780px) { .hero-grid { grid-template-columns: 1fr; } }
+
   .storage-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;
-    margin-bottom: 16px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;
   }
   .disk {
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 10px; padding: 12px;
+    border-radius: 12px; padding: 13px;
   }
-  .disk-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .disk-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 7px; }
   .disk-meta { font-size: 11px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
-  .bar { height: 6px; background: #0d121c; border-radius: 999px; overflow: hidden; }
-  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #06b6d4); border-radius: 999px; transition: width .3s ease; }
+  .bar { height: 7px; background: #0a0f18; border-radius: 999px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--cyan)); border-radius: 999px; transition: width .25s ease; }
+
+  .qr-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  }
+  .qr-box {
+    background: #fff; padding: 8px; border-radius: 10px;
+    width: 148px; height: 148px; display: grid; place-items: center;
+  }
+  .qr-box svg { width: 100%; height: 100%; display: block; }
+  .qr-url { font-size: 11px; color: var(--muted); word-break: break-all; }
 
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
   input, select {
-    width: 100%; background: #0d121c; color: var(--text);
-    border: 1px solid var(--border); border-radius: 8px;
+    width: 100%; background: #0a0f18; color: var(--text);
+    border: 1px solid var(--border); border-radius: 9px;
     padding: 10px 12px; font-size: 14px; outline: none;
   }
   input:focus, select:focus { border-color: var(--accent); }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
-  @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+  .row-3 { display: grid; grid-template-columns: 1.4fr 1fr .8fr; gap: 12px; margin-top: 10px; }
+  @media (max-width: 720px) { .row, .row-3 { grid-template-columns: 1fr; } }
 
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .chip {
     background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
-    font-size: 11px; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    font-size: 11px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
   }
   .chip:hover { color: var(--text); border-color: var(--accent); }
 
   .actions-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
   .btn {
-    background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+    background: var(--accent); color: #fff; border: 0; border-radius: 9px;
     padding: 10px 16px; font-weight: 600; font-size: 13px; cursor: pointer;
   }
   .btn:hover { background: var(--accent-2); }
@@ -112,11 +131,12 @@
 
   .dl-item {
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 10px; padding: 14px; margin-bottom: 10px;
+    border-radius: 12px; padding: 14px; margin-bottom: 10px;
   }
   .dl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
   .dl-name { font-weight: 700; font-size: 14px; word-break: break-all; }
   .dl-sub { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-all; }
+  .badges { display: flex; gap: 4px; flex-wrap: wrap; }
   .badge {
     font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
     text-transform: uppercase; letter-spacing: .04em;
@@ -126,7 +146,8 @@
   .b-paused { background: rgba(245,158,11,.16); color: #fbbf24; }
   .b-done { background: rgba(34,197,94,.22); color: #86efac; }
   .b-error { background: rgba(239,68,68,.18); color: #f87171; }
-  .b-usb { background: rgba(6,182,212,.15); color: #22d3ee; margin-left: 4px; }
+  .b-usb { background: rgba(6,182,212,.16); color: #22d3ee; }
+  .b-conn { background: rgba(139,92,246,.18); color: #c4b5fd; }
 
   .dl-stats {
     display: flex; justify-content: space-between; font-size: 12px; color: var(--muted);
@@ -161,16 +182,25 @@
       <div class="logo">FD</div>
       <div>
         <h1>FlowDL</h1>
-        <div class="sub">Gerenciador de downloads nativo para PS5 • Fluxo sequencial anti-travamento para USB</div>
+        <div class="sub">Downloads nativos no PS5 • Até 64 conexões • SSD interno e externo • Atalho na aba Mídia</div>
       </div>
     </div>
-    <div class="pill">
-      <span class="dot" id="connDot"></span>
-      <span id="connText">Conectando...</span>
+    <div class="head-right">
+      <button class="btn sec sm" onclick="copyPanelUrl()">Copiar link</button>
+      <div class="pill">
+        <span class="dot" id="connDot"></span>
+        <span id="connText">Conectando...</span>
+      </div>
     </div>
   </header>
 
-  <div class="storage-grid" id="storageGrid"></div>
+  <div class="hero-grid">
+    <div class="storage-grid" id="storageGrid"></div>
+    <div class="qr-card">
+      <div class="qr-box" id="qrBox"></div>
+      <div class="qr-url" id="qrUrl">Escaneie no celular</div>
+    </div>
+  </div>
 
   <nav class="tabs">
     <button class="active" data-tab="downloads">Downloads</button>
@@ -184,9 +214,9 @@
       <label for="dlUrl">Link direto do arquivo (HTTP / HTTPS)</label>
       <input id="dlUrl" type="url" placeholder="https://servidor.com/arquivo.pkg">
 
-      <div class="row">
+      <div class="row-3">
         <div>
-          <label for="dlDir">Pasta de destino</label>
+          <label for="dlDir">Pasta de destino (SSD interno ou externo)</label>
           <input id="dlDir" type="text" value="/data/downloads">
           <div class="chips">
             <span class="chip" onclick="setDir('/data/downloads')">/data/downloads</span>
@@ -194,11 +224,24 @@
             <span class="chip" onclick="setDir('/mnt/usb0')">/mnt/usb0</span>
             <span class="chip" onclick="setDir('/mnt/usb1')">/mnt/usb1</span>
             <span class="chip" onclick="setDir('/mnt/usb1/homebrew')">/mnt/usb1/homebrew</span>
+            <span class="chip" onclick="setDir('/mnt/ext0')">/mnt/ext0</span>
           </div>
         </div>
         <div>
           <label for="dlName">Nome do arquivo (opcional)</label>
           <input id="dlName" type="text" placeholder="Detectado automaticamente">
+        </div>
+        <div>
+          <label for="dlConns">Conexões simultâneas</label>
+          <select id="dlConns">
+            <option value="0" selected>Auto (recomendado)</option>
+            <option value="1">1 (sequencial)</option>
+            <option value="4">4 conexões</option>
+            <option value="8">8 conexões</option>
+            <option value="16">16 conexões</option>
+            <option value="32">32 conexões</option>
+            <option value="64">64 conexões (máx.)</option>
+          </select>
         </div>
       </div>
 
@@ -207,7 +250,7 @@
           <label for="dlRef">Referer (opcional)</label>
           <input id="dlRef" type="text" placeholder="https://site-origem.com/">
         </div>
-        <div style="display:flex;align-items:flex-end;gap:12px;">
+        <div style="display:flex;align-items:flex-end;">
           <label class="chk" style="margin-bottom:10px;">
             <input type="checkbox" id="dlInsecure" checked>
             Ignorar erro de certificado SSL
@@ -216,7 +259,7 @@
       </div>
 
       <div class="actions-row">
-        <span class="sub" id="modeHint">No USB, o FlowDL usa fluxo sequencial com buffer de 2 MB para não travar.</span>
+        <span class="sub" id="modeHint">Gravação em blocos de 1 MB serializados para rodar liso tanto no SSD interno quanto no USB/exFAT.</span>
         <button class="btn" onclick="addDownload()">Adicionar à fila</button>
       </div>
     </div>
@@ -263,6 +306,24 @@
         </div>
       </div>
       <div class="row">
+        <div>
+          <label for="setConnsInt">Conexões padrão (SSD interno)</label>
+          <select id="setConnsInt">
+            <option value="1">1</option><option value="4">4</option>
+            <option value="8" selected>8</option><option value="16">16</option>
+            <option value="32">32</option><option value="64">64</option>
+          </select>
+        </div>
+        <div>
+          <label for="setConnsUsb">Conexões padrão (SSD/HD externo USB)</label>
+          <select id="setConnsUsb">
+            <option value="1">1</option><option value="4" selected>4</option>
+            <option value="8">8</option><option value="16">16</option>
+            <option value="32">32</option><option value="64">64</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
         <label class="chk"><input type="checkbox" id="setInsecure" checked> Ignorar SSL por padrão</label>
         <label class="chk"><input type="checkbox" id="setAutoResume"> Retomar downloads ao iniciar o payload</label>
       </div>
@@ -275,6 +336,141 @@
 </div>
 
 <script>
+/* Compact offline QR Code SVG encoder (Byte mode, ECC Level L, Versions 1..4) */
+const QREnc = (() => {
+  const GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    GF_EXP[i] = x; GF_LOG[x] = i;
+    x <<= 1; if (x & 256) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+  const gmul = (a, b) => (a && b) ? GF_EXP[GF_LOG[a] + GF_LOG[b]] : 0;
+
+  function rsGenPoly(ecLen) {
+    let p = [1];
+    for (let i = 0; i < ecLen; i++) {
+      const np = new Array(p.length + 1).fill(0);
+      const r = GF_EXP[i];
+      for (let j = 0; j < p.length; j++) {
+        np[j] ^= p[j];
+        np[j + 1] ^= gmul(p[j], r);
+      }
+      p = np;
+    }
+    return p;
+  }
+  function rsEncode(data, ecLen) {
+    const gen = rsGenPoly(ecLen);
+    const out = new Uint8Array(ecLen);
+    for (let i = 0; i < data.length; i++) {
+      const f = data[i] ^ out[0];
+      out.copyWithin(0, 1); out[ecLen - 1] = 0;
+      if (f) for (let j = 0; j < ecLen; j++) out[j] ^= gmul(gen[j + 1], f);
+    }
+    return out;
+  }
+
+  // [version, dataCodewords, ecCodewords, alignCenters]
+  const SPECS = [
+    [1, 19, 7, []],
+    [2, 34, 10, [6, 18]],
+    [3, 55, 15, [6, 22]],
+    [4, 80, 20, [6, 26]]
+  ];
+
+  function encode(str) {
+    const bytes = new TextEncoder().encode(str);
+    const spec = SPECS.find(s => bytes.length + 2 <= s[1]) || SPECS[SPECS.length - 1];
+    const [ver, dataCap, ecLen, align] = spec;
+    const size = ver * 4 + 17;
+
+    const bits = [];
+    const pushBits = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+    pushBits(0b0100, 4); // byte mode
+    pushBits(bytes.length, 8);
+    for (const b of bytes) pushBits(b, 8);
+    pushBits(0, Math.min(4, dataCap * 8 - bits.length));
+    while (bits.length % 8) bits.push(0);
+
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let byte = 0;
+      for (let j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+      data.push(byte);
+    }
+    let pad = 0;
+    while (data.length < dataCap) data.push((pad++ % 2 === 0) ? 0xEC : 0x11);
+    const ec = rsEncode(data, ecLen);
+    const full = data.concat(Array.from(ec));
+
+    const m = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
+    const fn = Array.from({ length: size }, () => new Uint8Array(size));
+
+    const setF = (r, c, v) => { if (r >= 0 && c >= 0 && r < size && c < size) { m[r][c] = v ? 1 : 0; fn[r][c] = 1; } };
+    const finder = (r0, c0) => {
+      for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
+        const inside = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+        const on = inside && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+        setF(r0 + r, c0 + c, on);
+      }
+    };
+    finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
+    for (let i = 8; i < size - 8; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+    setF(size - 8, 8, 1);
+
+    if (align.length) {
+      for (const ar of align) for (const ac of align) {
+        if (fn[ar][ac]) continue;
+        for (let r = -2; r <= 2; r++) for (let c = -2; c <= 2; c++) {
+          setF(ar + r, ac + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
+        }
+      }
+    }
+    // reserve format info
+    for (let i = 0; i < 9; i++) { if (!fn[8][i]) setF(8, i, 0); if (!fn[i][8]) setF(i, 8, 0); }
+    for (let i = size - 8; i < size; i++) { if (!fn[8][i]) setF(8, i, 0); if (!fn[i][8]) setF(i, 8, 0); }
+
+    let bi = 0;
+    const totalBits = full.length * 8;
+    let dir = -1;
+    for (let col = size - 1; col > 0; col -= 2) {
+      if (col === 6) col--;
+      for (let i = 0; i < size; i++) {
+        const r = dir === -1 ? size - 1 - i : i;
+        for (let k = 0; k < 2; k++) {
+          const c = col - k;
+          if (fn[r][c]) continue;
+          let bit = 0;
+          if (bi < totalBits) { bit = (full[bi >> 3] >> (7 - (bi & 7))) & 1; bi++; }
+          if ((r + c) % 2 === 0) bit ^= 1; // mask 0
+          m[r][c] = bit;
+        }
+      }
+      dir = -dir;
+    }
+
+    // Format info for ECC L (01) + mask 0 (000) -> 0x77c4
+    const fmt = 0x77c4;
+    const fbits = [];
+    for (let i = 14; i >= 0; i--) fbits.push((fmt >> i) & 1);
+    const coords1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    const coords2 = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
+    for (let i = 0; i < 15; i++) {
+      m[coords1[i][0]][coords1[i][1]] = fbits[i];
+      m[coords2[i][0]][coords2[i][1]] = fbits[i];
+    }
+
+    const q = 2, vb = size + q * 2;
+    let d = '';
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+      if (m[r][c] === 1) d += `M${c+q},${r+q}h1v1h-1z`;
+    }
+    return `<svg viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges"><rect width="${vb}" height="${vb}" fill="#fff"/><path d="${d}" fill="#0b0f18"/></svg>`;
+  }
+  return { encode };
+})();
+
 const STATE_LABEL = {
   queued: 'Na fila',
   probing: 'Conectando',
@@ -286,6 +482,8 @@ const STATE_LABEL = {
 };
 
 let settingsLoaded = false;
+let currentPanelUrl = '';
+let lastQrUrl = '';
 
 function fmtBytes(b) {
   if (b == null || b < 0) return '?';
@@ -294,12 +492,7 @@ function fmtBytes(b) {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return (i === 0 ? v : v.toFixed(i >= 3 ? 2 : 1)) + ' ' + u[i];
 }
-
-function fmtSpeed(bps) {
-  if (!bps || bps <= 0) return '0 B/s';
-  return fmtBytes(bps) + '/s';
-}
-
+function fmtSpeed(bps) { return (!bps || bps <= 0) ? '0 B/s' : fmtBytes(bps) + '/s'; }
 function fmtEta(rem, bps) {
   if (!rem || rem <= 0 || !bps || bps <= 0) return '--';
   const s = Math.floor(rem / bps);
@@ -308,26 +501,28 @@ function fmtEta(rem, bps) {
   if (m > 0) return m + 'm ' + sec + 's';
   return sec + 's';
 }
-
 function esc(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({
-    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-  }[c]));
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 function setDir(d) {
   document.getElementById('dlDir').value = d;
   updateModeHint();
 }
-
 function updateModeHint() {
   const d = document.getElementById('dlDir').value || '';
-  const isUsb = d.startsWith('/mnt/usb') || d.startsWith('/usb');
+  const isUsb = d.startsWith('/mnt/usb') || d.startsWith('/usb') || d.startsWith('/mnt/ext');
   document.getElementById('modeHint').textContent = isUsb
-    ? 'Destino USB detectado: modo sequencial (1 fluxo + buffer 2 MB) ativo para evitar travamento.'
-    : 'Destino interno (/data): gravação bufferizada de 2 MB com pausa/cancelamento instantâneo.';
+    ? 'SSD/HD externo detectado: aceita até 64 conexões com gravação em blocos de 1 MB serializados.'
+    : 'SSD interno (/data): multi-conexão até 64 conexões com pausa/cancelamento instantâneo.';
 }
 document.getElementById('dlDir').addEventListener('input', updateModeHint);
+
+function copyPanelUrl() {
+  if (!currentPanelUrl) return;
+  navigator.clipboard?.writeText(currentPanelUrl).then(() => alert('Link copiado: ' + currentPanelUrl))
+    .catch(() => prompt('Copie o link:', currentPanelUrl));
+}
 
 document.querySelectorAll('nav.tabs button').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -348,10 +543,19 @@ async function poll() {
     document.getElementById('connDot').classList.remove('off');
     document.getElementById('connText').textContent = 'v' + data.version + ' • ' + data.ip + ':' + data.port;
 
+    currentPanelUrl = 'http://' + data.ip + ':' + data.port + '/';
+    if (currentPanelUrl !== lastQrUrl) {
+      lastQrUrl = currentPanelUrl;
+      document.getElementById('qrBox').innerHTML = QREnc.encode(currentPanelUrl);
+      document.getElementById('qrUrl').textContent = currentPanelUrl;
+    }
+
     if (!settingsLoaded && data.settings) {
       settingsLoaded = true;
       document.getElementById('dlDir').value = data.settings.default_dir || '/data/downloads';
       document.getElementById('setDir').value = data.settings.default_dir || '/data/downloads';
+      document.getElementById('setConnsInt').value = String(data.settings.default_conns_internal || 8);
+      document.getElementById('setConnsUsb').value = String(data.settings.default_conns_usb || 4);
       document.getElementById('setInsecure').checked = !!data.settings.default_insecure;
       document.getElementById('dlInsecure').checked = !!data.settings.default_insecure;
       document.getElementById('setAutoResume').checked = !!data.settings.auto_resume_on_start;
@@ -384,7 +588,7 @@ function renderStorage(list) {
 function renderDownloads(list) {
   const el = document.getElementById('dlList');
   if (!list.length) {
-    el.innerHTML = '<div class="card empty">Nenhum download na fila. Cole um link direto acima para começar.</div>';
+    el.innerHTML = '<div class="card empty">Nenhum download na fila. Cole um link direto acima ou escaneie o QR Code no celular.</div>';
     return;
   }
   el.innerHTML = list.slice().reverse().map(it => {
@@ -404,6 +608,7 @@ function renderDownloads(list) {
     if (it.state === 'done') {
       btns.push(`<button class="btn sec sm" onclick="del(${it.id}, false)">Remover da lista</button>`);
     }
+    const connBadge = it.active_conns > 0 ? `<span class="badge b-conn">${it.active_conns} conn</span>` : '';
 
     return `<div class="dl-item">
       <div class="dl-head">
@@ -411,9 +616,10 @@ function renderDownloads(list) {
           <div class="dl-name">${esc(it.name)}</div>
           <div class="dl-sub">${esc(it.dir)}</div>
         </div>
-        <div>
+        <div class="badges">
           <span class="badge b-${it.state}">${STATE_LABEL[it.state] || it.state}</span>
-          ${it.is_usb ? '<span class="badge b-usb">USB</span>' : ''}
+          ${it.is_usb ? '<span class="badge b-usb">USB/SSD</span>' : ''}
+          ${connBadge}
         </div>
       </div>
       <div class="dl-stats">
@@ -435,6 +641,7 @@ async function addDownload() {
     dir: document.getElementById('dlDir').value.trim() || '/data/downloads',
     name: document.getElementById('dlName').value.trim(),
     referer: document.getElementById('dlRef').value.trim(),
+    conns: parseInt(document.getElementById('dlConns').value, 10) || 0,
     insecure: document.getElementById('dlInsecure').checked
   };
   const r = await fetch('/api/downloads', {
@@ -451,7 +658,6 @@ async function act(id, action) {
   await fetch(`/api/downloads/${id}/${action}`, { method: 'POST' });
   setTimeout(poll, 150);
 }
-
 async function del(id, rmFile) {
   await fetch(`/api/downloads/${id}?delete_file=${rmFile ? 1 : 0}`, { method: 'DELETE' });
   setTimeout(poll, 150);
@@ -479,7 +685,6 @@ async function loadFiles(override) {
     box.innerHTML = '<div class="empty">Erro ao listar pasta.</div>';
   }
 }
-
 function browseUp() {
   const input = document.getElementById('browseDir');
   let d = input.value.replace(/\/+$/, '');
@@ -487,7 +692,6 @@ function browseUp() {
   input.value = idx > 0 ? d.slice(0, idx) : '/';
   loadFiles();
 }
-
 async function loadLogs() {
   try {
     const r = await fetch('/api/logs', { cache: 'no-store' });
@@ -497,10 +701,11 @@ async function loadLogs() {
     box.scrollTop = box.scrollHeight;
   } catch (e) {}
 }
-
 async function saveSettings() {
   const payload = {
     default_dir: document.getElementById('setDir').value.trim() || '/data/downloads',
+    default_conns_internal: parseInt(document.getElementById('setConnsInt').value, 10) || 8,
+    default_conns_usb: parseInt(document.getElementById('setConnsUsb').value, 10) || 4,
     default_insecure: document.getElementById('setInsecure').checked,
     auto_resume_on_start: document.getElementById('setAutoResume').checked,
     notify_toast: document.getElementById('setNotify').value === 'true'
@@ -511,14 +716,13 @@ async function saveSettings() {
   alert('Ajustes salvos!');
   poll();
 }
-
 async function shutdownPayload() {
   if (!confirm('Deseja encerrar o FlowDL no PS5?')) return;
   await fetch('/api/shutdown', { method: 'POST' });
 }
 
 poll();
-setInterval(poll, 1200);
+setInterval(poll, 1000);
 </script>
 </body>
 </html>
