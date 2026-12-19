@@ -1,0 +1,23 @@
+{
+  "icons_url": "https://raw.githubusercontent.com/PauloHenriqueJr/ps5-flowdl/main/payload_icons.json",
+  "payloads": [
+    {
+      "id": "flowdl",
+      "name": "FlowDL",
+      "filename": "FlowDL_v1.1.0.elf",
+      "url": "https://github.com/PauloHenriqueJr/ps5-flowdl/releases/download/v1.1.0/FlowDL_v1.1.0.elf",
+      "source": "https://github.com/PauloHenriqueJr/ps5-flowdl",
+      "source_direct": "https://github.com/PauloHenriqueJr/ps5-flowdl/releases/download/v1.1.0/FlowDL_v1.1.0.elf",
+      "description": "Gerenciador de downloads direto para PS5 com até 64 conexões, gravação serializada em blocos de 1 MB (SSD interno e externo USB), pausa/cancelamento instantâneo, QR Code offline, painel na porta 8135 e atalho na aba Mídia.",
+      "last_update": "2026-12-19",
+      "added": "2026-12-19T00:00:00Z",
+      "version": "v1.1.0",
+      "category": "Utilities",
+      "group": "Utilities",
+      "checksum": "4635be9e1109f681a63092b88749fda5c0cd394e979b6263742767c710c6a435",
+      "author": "PauloHenriqueJr",
+      "port": 8135,
+      "icon_key": "9d7f70927aa48e539b09d0aba6f5efa78cefec738eb87223ab8e509bf3de10b4"
+    }
+  ]
+}
