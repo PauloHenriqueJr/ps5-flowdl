@@ -1,0 +1,6 @@
+*.elf
+*.elf.sha256
+*.o
+*.tmp
+src/web_ui.h
+.DS_Store
