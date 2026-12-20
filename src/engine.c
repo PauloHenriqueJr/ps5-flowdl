@@ -974,7 +974,8 @@ bool engine_probe_is_file(const char *url, int *out_status, int64_t *out_size) {
     int req = sceHttp2CreateRequestWithURL(tmpl, "GET", clean, 0);
     if (req < 0) { sceHttp2DeleteTemplate(tmpl); return false; }
     sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
-    sceHttp2AddRequestHeader(req, "Range", "bytes=0-0", SCE_HTTP2_HEADER_OVERWRITE);
+    /* Do NOT send Range: bytes=0-0 here: Content-Length would be 1 byte instead of real file size.
+     * Reading only 256 bytes and deleting the request checks both HTML and full Content-Length! */
 
     int sr = sceHttp2SendRequest(req, NULL, 0);
     int st = 0;

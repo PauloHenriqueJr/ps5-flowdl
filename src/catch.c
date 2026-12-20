@@ -27,7 +27,8 @@
 #define CATCH_MAX_PROC     4
 #define CATCH_MAX_SEEN     256
 #define CATCH_MAX_OLD      2048
-#define CATCH_MAX_TRIES    32
+#define CATCH_MAX_TRIES    64
+#define CATCH_MAX_GUESSES  8
 #define CATCH_MIN_FILE     (1024 * 1024)
 
 typedef struct {
@@ -47,6 +48,7 @@ static uint64_t        g_seen_hashes[CATCH_MAX_SEEN];
 static int             g_seen_count = 0;
 static int             g_reading_old = 0;
 static int             g_tries = 0;
+static int             g_guesses = 0;
 static char            g_cand_urls[64][MAX_URL_LEN];
 static int             g_cand_count = 0;
 
@@ -266,6 +268,7 @@ static int score_candidate(const char *url) {
     if (strcasestr(url, ".pkg") || strcasestr(url, ".zip") ||
         strcasestr(url, ".rar") || strcasestr(url, ".7z") ||
         strcasestr(url, ".iso") || strcasestr(url, "s3.") ||
+        strcasestr(url, "vikingfile.com/d/") ||
         strcasestr(url, "response-content-disposition") ||
         strcasestr(url, "X-Amz-Signature")) {
         return 10;
@@ -282,6 +285,7 @@ static void *catch_worker(void *arg) {
     g_seen_count = 0;
     g_cand_count = 0;
     g_tries = 0;
+    g_guesses = 0;
 
     /* Snapshot links already in browser memory before opening the hoster page */
     nproc = find_browser_procs(procs, CATCH_MAX_PROC);
@@ -319,10 +323,15 @@ static void *catch_worker(void *arg) {
             for (int c = 0; c < g_cand_count && g_tries < CATCH_MAX_TRIES && !found && !g_catch_cancel; c++) {
                 int sc = score_candidate(g_cand_urls[c]);
                 if ((pass == 0 && sc < 10) || (pass == 1 && sc >= 10)) continue;
+                if (sc < 10 && g_guesses >= CATCH_MAX_GUESSES) continue;
+                if (sc < 10) g_guesses++;
                 g_tries++;
                 int64_t fsz = -1;
                 int st = 0;
-                if (engine_probe_is_file(g_cand_urls[c], &st, &fsz) && fsz >= CATCH_MIN_FILE) {
+                if (sc >= 10) {
+                    log_msg("catch", "probing high-score candidate: %s", g_cand_urls[c]);
+                }
+                if (engine_probe_is_file(g_cand_urls[c], &st, &fsz) && (fsz >= CATCH_MIN_FILE || (sc >= 10 && st == 206))) {
                     log_msg("catch", "FOUND direct file (%lld bytes, HTTP %d): %s",
                             (long long)fsz, st, g_cand_urls[c]);
                     engine_replace_url(g_catch_dl_id, g_cand_urls[c]);
