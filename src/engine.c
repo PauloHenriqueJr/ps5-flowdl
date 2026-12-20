@@ -554,21 +554,15 @@ static void resolve_relative_url(const char *base, const char *loc, char *out, s
 }
 
 static int create_http_template(bool insecure) {
-    log_msg("http2", "creating template (ctx=%d, insecure=%d)", g_http_ctx_id, insecure ? 1 : 0);
+    (void)insecure;
+    log_msg("http2", "creating template (ctx=%d)", g_http_ctx_id);
     int tmpl = sceHttp2CreateTemplate(g_http_ctx_id, FLOWDL_USER_AGENT, 3, 1);
     log_msg("http2", "template=%d (0x%08x)", tmpl, (unsigned)tmpl);
     if (tmpl < 0) return tmpl;
     sceHttp2SetConnectTimeOut(tmpl, 12 * 1000000U);
     sceHttp2SetSendTimeOut(tmpl, 12 * 1000000U);
     sceHttp2SetRecvTimeOut(tmpl, 15 * 1000000U);
-    if (insecure) {
-        sceHttp2SslDisableOption(tmpl,
-            SCE_HTTP2_SSL_SERVER_VERIFY |
-            SCE_HTTP2_SSL_CN_CHECK |
-            SCE_HTTP2_SSL_NOT_AFTER_CHECK |
-            SCE_HTTP2_SSL_NOT_BEFORE_CHECK);
-        sceHttp2SetSslCallback(tmpl, ssl_verify_allow_all, NULL);
-    }
+    /* Do NOT call sceHttp2SslDisableOption / sceHttp2SetSslCallback: crashes FW 13.60 */
     return tmpl;
 }
 
@@ -945,7 +939,11 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
             pthread_mutex_unlock(&g_mutex);
             sceHttp2DeleteRequest(req);
             if (!user_stop) {
-                snprintf(out_err, err_sz, "Erro de rede/SSL ao consultar link (0x%08x).", (unsigned)sr);
+                if ((unsigned)sr == 0x8095f00cU) {
+                    snprintf(out_err, err_sz, "Certificado SSL nao confiado pelo PS5 (0x8095f00c). Use link direto HTTP/CDN ou Debrid.");
+                } else {
+                    snprintf(out_err, err_sz, "Erro de rede/SSL ao consultar link (0x%08x).", (unsigned)sr);
+                }
             }
             return false;
         }
