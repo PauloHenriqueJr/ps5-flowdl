@@ -51,6 +51,8 @@ int sceHttp2SslDisableOption(int id, unsigned int sslFlags);
 
 #define FLOWDL_USER_AGENT "Mozilla/5.0 (PlayStation; PlayStation 5/13.60) FlowDL/1.1.1"
 
+    /* Serialize request creation/deletion in libSceHttp2 to avoid kernel race panics */
+    static pthread_mutex_t g_http2_alloc_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int g_net_mem_id  = -1;
 static int g_ssl_ctx_id  = -1;
 static int g_http_ctx_id = -1;
@@ -69,18 +71,22 @@ int engine_init(void) {
     if (sceNetInit() < 0) {
         log_msg("engine", "sceNetInit failed (may already be initialized)");
     }
-    /* Larger pools to comfortably support up to 64 concurrent HTTPS connections */
-    g_net_mem_id = sceNetPoolCreate("flowdl_net", 16 * 1024 * 1024, 0);
+    /* Reasonable pool sizes matching ps5dm (avoids exhausting payload process memory) */
+    g_net_mem_id = sceNetPoolCreate("flowdl_net", 1 * 1024 * 1024, 0);
     if (g_net_mem_id < 0) {
         log_msg("engine", "sceNetPoolCreate failed: 0x%x", g_net_mem_id);
         return -1;
     }
-    g_ssl_ctx_id = sceSslInit(24 * 1024 * 1024);
+    g_ssl_ctx_id = sceSslInit(12 * 1024 * 1024);
+    if (g_ssl_ctx_id < 0) {
+        log_msg("engine", "sceSslInit(12 MB) failed: 0x%x, trying 4 MB", g_ssl_ctx_id);
+        g_ssl_ctx_id = sceSslInit(4 * 1024 * 1024);
+    }
     if (g_ssl_ctx_id < 0) {
         log_msg("engine", "sceSslInit failed: 0x%x", g_ssl_ctx_id);
         return -1;
     }
-    g_http_ctx_id = sceHttp2Init(g_net_mem_id, g_ssl_ctx_id, 16 * 1024 * 1024, 1);
+    g_http_ctx_id = sceHttp2Init(g_net_mem_id, g_ssl_ctx_id, 8 * 1024 * 1024, 1);
     if (g_http_ctx_id < 0) {
         log_msg("engine", "sceHttp2Init failed: 0x%x", g_http_ctx_id);
         return -1;
@@ -738,7 +744,9 @@ static void *segment_worker(void *arg) {
         pthread_mutex_unlock(&g_mutex);
         if (stop) break;
 
+        pthread_mutex_lock(&g_http2_alloc_mtx);
         int req = sceHttp2CreateRequestWithURL(ctx->tmpl, "GET", ctx->url, 0);
+        pthread_mutex_unlock(&g_http2_alloc_mtx);
         if (req < 0) {
             if (++retries > 3) break;
             usleep(400 * 1000);
@@ -1374,7 +1382,11 @@ static void run_download_item(int id) {
     if (target_conns <= 0) {
         target_conns = is_usb_path(dir) ? def_usb : def_int;
     }
-    if (target_conns > MAX_CONNS) target_conns = MAX_CONNS;
+    if (target_conns > MAX_SAFE_WORKERS) {
+        log_msg("dl", "#%d capping concurrent workers %d -> %d for PS5 kernel stability",
+                id, target_conns, MAX_SAFE_WORKERS);
+        target_conns = MAX_SAFE_WORKERS;
+    }
     if (!accept_ranges || total_size < (16 * 1024 * 1024) || target_conns <= 1) {
         run_download_single(id, tmpl, url, dir, name, referer, total_size, accept_ranges);
         sceHttp2DeleteTemplate(tmpl);
@@ -1456,7 +1468,7 @@ static void run_download_item(int id) {
         wa->widx = i;
         pthread_attr_t wattr;
         pthread_attr_init(&wattr);
-        pthread_attr_setstacksize(&wattr, 512 * 1024);
+        pthread_attr_setstacksize(&wattr, 128 * 1024);
         if (pthread_create(&threads[spawned], &wattr, segment_worker, wa) == 0) {
             spawned++;
         } else {

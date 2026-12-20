@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.0.15"
+#define FLOWDL_VERSION      "1.0.16"
 #define FLOWDL_PORT         8135
 #define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"
@@ -19,6 +19,7 @@
 
 #define MAX_DOWNLOADS       64
 #define MAX_CONNS           64
+#define MAX_SAFE_WORKERS    16 /* Safe concurrent OS/TLS workers on PS5 payload process */
 #define MAX_URL_LEN         2048
 #define MAX_PATH_LEN        512
 #define MAX_NAME_LEN        256
@@ -26,9 +27,9 @@
 #define MAX_REFERER_LEN     512
 #define MAX_REDIR_HOPS      8
 
-#define IO_BUF_SIZE         (2 * 1024 * 1024) /* 2 MB sequential write buffer */
-#define SEG_FLUSH_SIZE      (1 * 1024 * 1024) /* 1 MB per-worker flush burst */
-#define RECV_CHUNK_SIZE     (256 * 1024)      /* 256 KB network read */
+#define IO_BUF_SIZE         (1 * 1024 * 1024) /* 1 MB sequential write buffer */
+#define SEG_FLUSH_SIZE      (512 * 1024)      /* 512 KB per-worker flush burst */
+#define RECV_CHUNK_SIZE     (128 * 1024)      /* 128 KB network read */
 #define MIN_MULTI_SIZE      (4 * 1024 * 1024) /* 4 MB threshold for multi-conn */
 
 typedef enum {

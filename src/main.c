@@ -62,7 +62,7 @@ int main(void) {
     mkdir(FLOWDL_DATA_DIR, 0777);
     int bfd = open("/data/flowdl/boot.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (bfd >= 0) {
-        const char *m = "FlowDL v1.0.15 main() reached\n";
+        const char *m = "FlowDL v1.0.16 main() reached\n";
         write(bfd, m, strlen(m));
         close(bfd);
     }
