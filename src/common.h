@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.0.6"
+#define FLOWDL_VERSION      "1.0.7"
 #define FLOWDL_PORT         8135
 #define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"
@@ -15,6 +15,7 @@
 #define FLOWDL_DEBRID_FILE  "/data/flowdl/debrid.json"
 #define FLOWDL_LOG_FILE     "/data/flowdl/flowdl.log"
 #define FLOWDL_PID_FILE     "/data/flowdl/flowdl.pid"
+#define FLOWDL_STOP_FILE    "/data/flowdl/stop"
 
 #define MAX_DOWNLOADS       64
 #define MAX_CONNS           64

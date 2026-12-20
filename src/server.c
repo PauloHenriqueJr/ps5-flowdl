@@ -222,11 +222,21 @@ static void handle_get_files(int fd, const char *query) {
     free(buf);
 }
 
+static bool debrid_has_key_for(const char *provider) {
+    if (!provider || !provider[0]) provider = g_debrid.active_provider;
+    if (strcmp(provider, "realdebrid") == 0) return g_debrid.realdebrid_key[0] != '\0';
+    if (strcmp(provider, "torbox") == 0)     return g_debrid.torbox_key[0] != '\0';
+    if (strcmp(provider, "alldebrid") == 0)  return g_debrid.alldebrid_key[0] != '\0';
+    if (strcmp(provider, "premiumize") == 0) return g_debrid.premiumize_key[0] != '\0';
+    return false;
+}
+
 static void handle_post_download(int fd, const char *body) {
     char url[MAX_URL_LEN] = "";
     char dir[MAX_PATH_LEN] = "";
     char name[MAX_NAME_LEN] = "";
     char referer[MAX_REFERER_LEN] = "";
+    char provider[32] = "";
     if (json_get_string(body, "url", url, sizeof(url)) != 0 || !url[0]) {
         send_json(fd, 400, "{\"error\":\"Informe uma URL valida (http:// ou https://).\"}");
         return;
@@ -234,8 +244,31 @@ static void handle_post_download(int fd, const char *body) {
     json_get_string(body, "dir", dir, sizeof(dir));
     json_get_string(body, "name", name, sizeof(name));
     json_get_string(body, "referer", referer, sizeof(referer));
+    json_get_string(body, "debrid_provider", provider, sizeof(provider));
     int conns = json_get_int(body, "conns", 0);
     bool insecure = json_get_bool(body, "insecure", g_settings.default_insecure);
+    bool use_debrid = json_get_bool(body, "use_debrid", false);
+
+    /* Opt-in Debrid: ONLY used if user checked the box AND saved an API key for the provider */
+    if (use_debrid && debrid_has_key_for(provider)) {
+        char out_url[MAX_URL_LEN] = "";
+        char out_name[MAX_NAME_LEN] = "";
+        char out_err[MAX_ERR_LEN] = "";
+        if (debrid_unrestrict(provider, url, out_url, sizeof(out_url),
+                              out_name, sizeof(out_name), out_err, sizeof(out_err)) != 0) {
+            char eesc[MAX_ERR_LEN * 2], resp[1024];
+            json_escape(eesc, sizeof(eesc), out_err[0] ? out_err : "Falha ao liberar link via Debrid.");
+            snprintf(resp, sizeof(resp), "{\"error\":\"%s\"}", eesc);
+            send_json(fd, 400, resp);
+            return;
+        }
+        strncpy(url, out_url, sizeof(url) - 1);
+        url[sizeof(url) - 1] = '\0';
+        if (!name[0] && out_name[0]) {
+            strncpy(name, out_name, sizeof(name) - 1);
+            name[sizeof(name) - 1] = '\0';
+        }
+    }
 
     int id = engine_add_download(url, dir, name, referer, conns, insecure);
     if (id < 0) {

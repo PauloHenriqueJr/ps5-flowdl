@@ -240,10 +240,14 @@
           <label for="dlRef">Referer (opcional)</label>
           <input id="dlRef" type="text" placeholder="https://site-origem.com/">
         </div>
-        <div class="col" style="display:flex;align-items:flex-end;">
+        <div class="col" style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;">
           <label class="chk" style="margin-bottom:10px;">
             <input type="checkbox" id="dlInsecure" checked>
             Ignorar erro de certificado SSL
+          </label>
+          <label class="chk" style="margin-bottom:10px;">
+            <input type="checkbox" id="dlUseDebrid">
+            Usar Debrid neste download
           </label>
         </div>
       </div>
@@ -721,7 +725,9 @@ function addDownload() {
     name: $('dlName').value || '',
     referer: $('dlRef').value || '',
     conns: parseInt($('dlConns').value, 10) || 0,
-    insecure: $('dlInsecure').checked
+    insecure: $('dlInsecure').checked,
+    use_debrid: $('dlUseDebrid').checked,
+    debrid_provider: $('debProvider').value
   };
   httpReq('POST', '/api/downloads', payload, function (st, txt) {
     if (st !== 200) {

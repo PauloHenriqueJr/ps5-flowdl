@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 
 pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 DownloadItem    g_items[MAX_DOWNLOADS];
@@ -22,30 +23,51 @@ static void on_signal(int sig) {
     g_running = 0;
 }
 
+static int process_name(pid_t pid, char *out, size_t n) {
+    unsigned char buf[4096];
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid };
+    size_t sz = sizeof(buf);
+    if (sysctl(mib, 4, buf, &sz, NULL, 0) != 0 || sz < 447 + 20) return 0;
+    snprintf(out, n, "%.19s", (const char *)buf + 447);
+    return out[0] != 0;
+}
+
+static void replace_running_copy(void) {
+    int sfd = open(FLOWDL_STOP_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (sfd >= 0) close(sfd);
+
+    size_t plen = 0;
+    char *oldp = read_file_alloc(FLOWDL_PID_FILE, &plen);
+    if (oldp) {
+        pid_t old = (pid_t)atoi(oldp);
+        free(oldp);
+        if (old > 1 && old != getpid() && kill(old, 0) == 0) {
+            char mine[24] = "", theirs[24] = "";
+            int named = process_name(getpid(), mine, sizeof(mine)) &&
+                        process_name(old, theirs, sizeof(theirs));
+            if (named && strcmp(mine, theirs) == 0) {
+                int t = 0;
+                for (; t < 60 && kill(old, 0) == 0; t++) usleep(100 * 1000);
+                if (kill(old, 0) == 0) {
+                    kill(old, SIGKILL);
+                    usleep(300 * 1000);
+                }
+            }
+        }
+    }
+    unlink(FLOWDL_STOP_FILE);
+}
+
 int main(void) {
     mkdir(FLOWDL_DATA_DIR, 0777);
     int bfd = open("/data/flowdl/boot.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (bfd >= 0) {
-        const char *m = "FlowDL v1.0.6 main() reached\n";
+        const char *m = "FlowDL v1.0.7 main() reached\n";
         write(bfd, m, strlen(m));
         close(bfd);
     }
 
-    /* Try stopping any previous FlowDL instance gracefully before binding port */
-    {
-        size_t plen = 0;
-        char *oldp = read_file_alloc(FLOWDL_PID_FILE, &plen);
-        if (oldp) {
-            int old_pid = atoi(oldp);
-            free(oldp);
-            if (old_pid > 0 && old_pid != (int)getpid()) {
-                kill(old_pid, SIGTERM);
-                usleep(300 * 1000);
-                kill(old_pid, SIGKILL);
-                usleep(200 * 1000);
-            }
-        }
-    }
+    replace_running_copy();
 
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
@@ -83,6 +105,11 @@ int main(void) {
     launcher_install_tile();
 
     while (g_running) {
+        if (access(FLOWDL_STOP_FILE, F_OK) == 0) {
+            log_msg("main", "stop flag detected, exiting cleanly");
+            g_running = 0;
+            break;
+        }
         sleep(1);
     }
 

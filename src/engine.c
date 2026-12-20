@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
 
 /* Sony libSceNet / libSceSsl / libSceHttp prototypes */
 int sceNetInit(void);
@@ -553,16 +554,52 @@ static void resolve_relative_url(const char *base, const char *loc, char *out, s
     }
 }
 
+#define FLOWDL_RCVBUF_WANT (512 * 1024)
+static int g_rcvbuf_logged = 0;
+
+/* Same proven optimization as PS5-Download-Manager: raise SO_RCVBUF from 64 KB to 512 KB */
+static void raise_rcvbuf(void) {
+    int found = 0, raised = 0, before = 0, after = 0;
+    for (int fd = 3; fd < 512; fd++) {
+        int type = 0, cur = 0;
+        socklen_t len = sizeof(type);
+        struct sockaddr_storage peer;
+        socklen_t plen = sizeof(peer);
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) != 0 || type != SOCK_STREAM) continue;
+        if (getpeername(fd, (struct sockaddr *)&peer, &plen) != 0) continue;
+        found++;
+        len = sizeof(cur);
+        if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &cur, &len) != 0 || cur >= FLOWDL_RCVBUF_WANT) continue;
+        int want = FLOWDL_RCVBUF_WANT;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &want, sizeof(want));
+        int now = 0;
+        len = sizeof(now);
+        getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len);
+        if (now > cur) raised++;
+        before = cur;
+        after = now;
+    }
+    if (g_rcvbuf_logged < 3) {
+        g_rcvbuf_logged++;
+        log_msg("http2", "rcvbuf: %d socket(s), %d raised (%d KB -> %d KB)",
+                found, raised, before / 1024, after / 1024);
+    }
+}
+
 static int create_http_template(bool insecure) {
-    (void)insecure;
-    log_msg("http2", "creating template (ctx=%d)", g_http_ctx_id);
+    log_msg("http2", "creating template (ctx=%d, insecure=%d)", g_http_ctx_id, insecure ? 1 : 0);
     int tmpl = sceHttp2CreateTemplate(g_http_ctx_id, FLOWDL_USER_AGENT, 3, 1);
     log_msg("http2", "template=%d (0x%08x)", tmpl, (unsigned)tmpl);
     if (tmpl < 0) return tmpl;
-    sceHttp2SetConnectTimeOut(tmpl, 12 * 1000000U);
-    sceHttp2SetSendTimeOut(tmpl, 12 * 1000000U);
-    sceHttp2SetRecvTimeOut(tmpl, 15 * 1000000U);
-    /* Do NOT call sceHttp2SslDisableOption / sceHttp2SetSslCallback: crashes FW 13.60 */
+    sceHttp2SetConnectTimeOut(tmpl, 15 * 1000000U);
+    sceHttp2SetSendTimeOut(tmpl, 15 * 1000000U);
+    sceHttp2SetRecvTimeOut(tmpl, 25 * 1000000U);
+    /* CRITICAL (proven in PS5-Download-Manager on FW 13.60):
+     * NEVER call sceHttp2SslDisableOption / sceHttpsDisableOption (hangs and kills process).
+     * Skipping cert verification MUST use ONLY the SSL callback returning 0. */
+    if (insecure) {
+        sceHttp2SetSslCallback(tmpl, ssl_verify_allow_all, NULL);
+    }
     return tmpl;
 }
 
@@ -949,6 +986,7 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
         }
 
         log_msg("probe", "#%d HTTP %d", id, status);
+        raise_rcvbuf();
         if (status != 200 && status != 206) {
             pthread_mutex_lock(&g_mutex);
             idx = find_item_idx_locked(id);
