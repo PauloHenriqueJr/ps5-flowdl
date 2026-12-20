@@ -554,21 +554,14 @@ static void resolve_relative_url(const char *base, const char *loc, char *out, s
 }
 
 static int create_http_template(bool insecure) {
+    (void)insecure;
+    log_msg("http2", "creating template (ctx=%d)", g_http_ctx_id);
     int tmpl = sceHttp2CreateTemplate(g_http_ctx_id, FLOWDL_USER_AGENT, 3, 1);
+    log_msg("http2", "template=%d (0x%08x)", tmpl, (unsigned)tmpl);
     if (tmpl < 0) return tmpl;
-    sceHttp2SetAutoRedirect(tmpl, 0);
-    sceHttp2SetResolveTimeOut(tmpl, 10 * 1000000U);
     sceHttp2SetConnectTimeOut(tmpl, 12 * 1000000U);
     sceHttp2SetSendTimeOut(tmpl, 12 * 1000000U);
     sceHttp2SetRecvTimeOut(tmpl, 15 * 1000000U);
-    if (insecure) {
-        sceHttp2SslDisableOption(tmpl,
-            SCE_HTTP2_SSL_SERVER_VERIFY |
-            SCE_HTTP2_SSL_CN_CHECK |
-            SCE_HTTP2_SSL_NOT_AFTER_CHECK |
-            SCE_HTTP2_SSL_NOT_BEFORE_CHECK);
-        sceHttp2SetSslCallback(tmpl, ssl_verify_allow_all, NULL);
-    }
     return tmpl;
 }
 
@@ -937,8 +930,6 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
 
         int sr = sceHttp2SendRequest(req, NULL, 0);
         int status = 0;
-        char *headers = NULL;
-        size_t headers_len = 0;
         if (sr < 0 || sceHttp2GetStatusCode(req, &status) < 0) {
             pthread_mutex_lock(&g_mutex);
             idx = find_item_idx_locked(id);
@@ -952,28 +943,7 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
             return false;
         }
 
-        sceHttp2GetAllResponseHeaders(req, &headers, &headers_len);
-        log_msg("probe", "#%d HTTP %d (hdrs=%zu)", id, status, headers_len);
-
-        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-            char loc[MAX_URL_LEN];
-            bool has_loc = get_header_value(headers, headers_len, "Location", loc, sizeof(loc)) && loc[0];
-            pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
-            if (idx >= 0) g_items[idx].active_req_id = -1;
-            pthread_mutex_unlock(&g_mutex);
-            sceHttp2DeleteRequest(req);
-            if (!has_loc) {
-                snprintf(out_err, err_sz, "Redirecionamento HTTP %d sem Location.", status);
-                return false;
-            }
-            char next_url[MAX_URL_LEN];
-            resolve_relative_url(url, loc, next_url, sizeof(next_url));
-            strncpy(url, next_url, url_sz - 1);
-            url[url_sz - 1] = '\0';
-            continue;
-        }
-
+        log_msg("probe", "#%d HTTP %d", id, status);
         if (status != 200 && status != 206) {
             pthread_mutex_lock(&g_mutex);
             idx = find_item_idx_locked(id);
@@ -984,35 +954,25 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
             return false;
         }
 
-        char ar[64] = "", cr[128] = "";
-        get_header_value(headers, headers_len, "Content-Type", out_ct, ct_sz);
-        get_header_value(headers, headers_len, "Content-Disposition", out_cd, cd_sz);
-        get_header_value(headers, headers_len, "ETag", out_etag, etag_sz);
-        get_header_value(headers, headers_len, "Accept-Ranges", ar, sizeof(ar));
-        get_header_value(headers, headers_len, "Content-Range", cr, sizeof(cr));
-
-        if (strncasecmp(out_ct, "text/html", 9) == 0) {
-            pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
-            if (idx >= 0) g_items[idx].active_req_id = -1;
-            pthread_mutex_unlock(&g_mutex);
-            sceHttp2DeleteRequest(req);
-            snprintf(out_err, err_sz, "O link abriu uma pagina HTML, nao um arquivo direto.");
-            return false;
+        *out_ranges = (status == 206);
+        int cl_res = -1;
+        uint64_t cl_val = 0;
+        if (sceHttp2GetResponseContentLength(req, &cl_res, &cl_val) == 0 && cl_res == SCE_HTTP2_CONTENTLEN_EXIST) {
+            *out_size = (int64_t)cl_val;
         }
-
-        *out_ranges = (status == 206 || strncasecmp(ar, "bytes", 5) == 0);
-        if (status == 206 && cr[0]) {
-            const char *slash = strchr(cr, '/');
-            if (slash && isdigit((unsigned char)slash[1])) {
-                *out_size = strtoll(slash + 1, NULL, 10);
-            }
-        }
-        if (*out_size < 0) {
-            int cl_res = -1;
-            uint64_t cl_val = 0;
-            if (sceHttp2GetResponseContentLength(req, &cl_res, &cl_val) == 0 && cl_res == SCE_HTTP2_CONTENTLEN_EXIST) {
-                *out_size = (int64_t)cl_val;
+        /* Read up to 256 bytes to detect HTML pages without calling GetAllResponseHeaders */
+        char sniff[256];
+        int sn = sceHttp2ReadData(req, sniff, sizeof(sniff) - 1);
+        if (sn > 0) {
+            sniff[sn] = '\0';
+            if (strcasestr(sniff, "<!doctype html") || strcasestr(sniff, "<html")) {
+                pthread_mutex_lock(&g_mutex);
+                idx = find_item_idx_locked(id);
+                if (idx >= 0) g_items[idx].active_req_id = -1;
+                pthread_mutex_unlock(&g_mutex);
+                sceHttp2DeleteRequest(req);
+                snprintf(out_err, err_sz, "O link abriu uma pagina HTML, nao um arquivo direto.");
+                return false;
             }
         }
 

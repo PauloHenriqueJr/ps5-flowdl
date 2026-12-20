@@ -330,8 +330,8 @@ static void handle_post_settings(int fd, const char *body) {
     }
     int ci = json_get_int(body, "default_conns_internal", g_settings.default_conns_internal);
     int cu = json_get_int(body, "default_conns_usb", g_settings.default_conns_usb);
-    g_settings.default_conns_internal = (ci < 1) ? 1 : (ci > 8 ? 8 : ci);
-    g_settings.default_conns_usb = (cu < 1) ? 1 : (cu > 2 ? 2 : cu);
+    g_settings.default_conns_internal = (ci < 1) ? 1 : (ci > MAX_CONNS ? MAX_CONNS : ci);
+    g_settings.default_conns_usb = (cu < 1) ? 1 : (cu > MAX_CONNS ? MAX_CONNS : cu);
     g_settings.default_insecure = json_get_bool(body, "default_insecure", g_settings.default_insecure);
     g_settings.auto_resume_on_start = json_get_bool(body, "auto_resume_on_start", g_settings.auto_resume_on_start);
     g_settings.notify_toast = json_get_bool(body, "notify_toast", g_settings.notify_toast);
@@ -487,15 +487,8 @@ void *http_server_thread(void *arg) {
         int cfd = accept(srv, (struct sockaddr *)&cli, &clilen);
         if (cfd < 0) continue;
 
-        pthread_t th;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setstacksize(&attr, 512 * 1024);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&th, &attr, handle_client, (void *)(intptr_t)cfd) != 0) {
-            close(cfd);
-        }
-        pthread_attr_destroy(&attr);
+        /* Handle inline on server thread: zero pthread stack/race risk on PS5 */
+        handle_client((void *)(intptr_t)cfd);
     }
 
     close(srv);
