@@ -596,8 +596,9 @@ static int create_http_template(bool insecure) {
     sceHttp2SetRecvTimeOut(tmpl, 25 * 1000000U);
     /* CRITICAL (proven in PS5-Download-Manager on FW 13.60):
      * NEVER call sceHttp2SslDisableOption / sceHttpsDisableOption (hangs and kills process).
-     * Skipping cert verification MUST use ONLY the SSL callback returning 0. */
-    if (insecure) {
+     * Skipping cert verification MUST use ONLY the SSL callback returning 0.
+     * PS5 has no system CA list (-1), so also apply callback when default_insecure is on. */
+    if (insecure || g_settings.default_insecure) {
         sceHttp2SetSslCallback(tmpl, ssl_verify_allow_all, NULL);
     }
     return tmpl;
