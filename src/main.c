@@ -26,9 +26,25 @@ int main(void) {
     mkdir(FLOWDL_DATA_DIR, 0777);
     int bfd = open("/data/flowdl/boot.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (bfd >= 0) {
-        const char *m = "FlowDL v1.0.2 main() reached\n";
+        const char *m = "FlowDL v1.0.3 main() reached\n";
         write(bfd, m, strlen(m));
         close(bfd);
+    }
+
+    /* Try stopping any previous FlowDL instance gracefully before binding port */
+    {
+        size_t plen = 0;
+        char *oldp = read_file_alloc(FLOWDL_PID_FILE, &plen);
+        if (oldp) {
+            int old_pid = atoi(oldp);
+            free(oldp);
+            if (old_pid > 0 && old_pid != (int)getpid()) {
+                kill(old_pid, SIGTERM);
+                usleep(300 * 1000);
+                kill(old_pid, SIGKILL);
+                usleep(200 * 1000);
+            }
+        }
     }
 
     signal(SIGTERM, on_signal);
