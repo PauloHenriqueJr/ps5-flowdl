@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 /* ============================================================================
- * FlowDL v1.0.18 — Proven PS5 FW 13.60 libSceHttp Sequential Sliding-Window Engine
+ * FlowDL v1.0.0 — Proven PS5 FW 13.60 libSceHttp Sequential Sliding-Window Engine
  * - Uses libSceHttp (HTTP/1.1) — NOT libSceHttp2
  * - Loads 121 embedded Mozilla root CAs via sceHttpsLoadCert
  * - NEVER calls sceHttpsDisableOption (hangs/crashes FW 13.60)
