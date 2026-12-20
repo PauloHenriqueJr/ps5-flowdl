@@ -50,6 +50,8 @@ void log_msg(const char *tag, const char *fmt, ...) {
     FILE *fp = fopen(FLOWDL_LOG_FILE, "a");
     if (fp) {
         fputs(line, fp);
+        fflush(fp);
+        fsync(fileno(fp));
         fclose(fp);
     }
     pthread_mutex_unlock(&g_log_mutex);

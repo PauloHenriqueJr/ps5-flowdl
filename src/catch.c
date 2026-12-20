@@ -74,7 +74,7 @@ static bool is_static_junk(const char *url) {
     static const char *const exts[] = {
         ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
         ".ico", ".woff", ".woff2", ".ttf", ".otf", ".map", ".json", ".xml",
-        ".mp4", ".webm", ".m3u8", NULL
+        ".mp4", ".webm", ".m3u8", ".elf", NULL
     };
     for (int i = 0; exts[i]; i++) {
         size_t el = strlen(exts[i]);
@@ -85,6 +85,7 @@ static bool is_static_junk(const char *url) {
     if (strcasestr(url, "google-analytics") || strcasestr(url, "googletagmanager") ||
         strcasestr(url, "doubleclick") || strcasestr(url, "cloudflareinsights") ||
         strcasestr(url, "fonts.googleapis") || strcasestr(url, "fonts.gstatic") ||
+        strcasestr(url, "ps5-payloads-mirror") || strcasestr(url, "raw.githubusercontent.com") ||
         strcasestr(url, "127.0.0.1:8135") || strcasestr(url, "192.168.")) {
         return true;
     }
@@ -287,23 +288,29 @@ static void *catch_worker(void *arg) {
     g_tries = 0;
     g_guesses = 0;
 
-    /* Snapshot links already in browser memory before opening the hoster page */
-    nproc = find_browser_procs(procs, CATCH_MAX_PROC);
+    /* Open browser FIRST if SceNKNetworkProc is not running yet, then snapshot old URLs cleanly */
+    ps5_notify("FlowDL: clique em Download", "Abrindo navegador para capturar o link direto...");
+    ps5_open_browser_url(g_catch_page);
+
+    uint64_t t_wait = now_mono_ms();
+    while (nproc == 0 && (now_mono_ms() - t_wait) < 8000 && !g_catch_cancel) {
+        usleep(400 * 1000);
+        nproc = find_browser_procs(procs, CATCH_MAX_PROC);
+    }
+    /* Give the browser 1s to load existing state before snapshotting old URLs */
+    usleep(1000 * 1000);
     g_reading_old = 1;
     uint64_t t_old = now_mono_ms();
-    for (int i = 0; i < nproc && (now_mono_ms() - t_old) < 12000 && !g_catch_cancel; i++) {
+    for (int i = 0; i < nproc && (now_mono_ms() - t_old) < 10000 && !g_catch_cancel; i++) {
         read_proc_slice(&procs[i]);
     }
     g_reading_old = 0;
-    log_msg("catch", "snapshot %d old link(s), opening browser for dl #%d -> %s",
-            g_old_count, g_catch_dl_id, g_catch_page);
+    log_msg("catch", "snapshot %d old link(s) from %d browser proc(s) for dl #%d -> %s",
+            g_old_count, nproc, g_catch_dl_id, g_catch_page);
 
     pthread_mutex_lock(&g_catch_mtx);
     strncpy(g_catch_status, "watching", sizeof(g_catch_status) - 1);
     pthread_mutex_unlock(&g_catch_mtx);
-
-    ps5_notify("FlowDL: clique em Download", "Abrindo navegador para capturar o link direto...");
-    ps5_open_browser_url(g_catch_page);
 
     uint64_t start_ms = now_mono_ms();
     bool found = false;
@@ -331,9 +338,14 @@ static void *catch_worker(void *arg) {
                 if (sc >= 10) {
                     log_msg("catch", "probing high-score candidate: %s", g_cand_urls[c]);
                 }
-                if (engine_probe_is_file(g_cand_urls[c], &st, &fsz) && (fsz >= CATCH_MIN_FILE || (sc >= 10 && st == 206))) {
+                if (engine_probe_is_file(g_cand_urls[c], &st, &fsz) && fsz >= CATCH_MIN_FILE) {
                     log_msg("catch", "FOUND direct file (%lld bytes, HTTP %d): %s",
                             (long long)fsz, st, g_cand_urls[c]);
+                    /* Mark inactive BEFORE queuing download so kernel_proc_copyout never races download */
+                    pthread_mutex_lock(&g_catch_mtx);
+                    strncpy(g_catch_status, "added", sizeof(g_catch_status) - 1);
+                    g_catch_active = 0;
+                    pthread_mutex_unlock(&g_catch_mtx);
                     engine_replace_url(g_catch_dl_id, g_cand_urls[c]);
                     ps5_notify("FlowDL: link capturado!", "Iniciando download automatico...");
                     char panel[128];

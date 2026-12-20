@@ -1037,7 +1037,7 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
             sceHttp2AddRequestHeader(req, "Referer", referer, SCE_HTTP2_HEADER_OVERWRITE);
         }
         sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
-        sceHttp2AddRequestHeader(req, "Range", "bytes=0-0", SCE_HTTP2_HEADER_OVERWRITE);
+        /* Do NOT send Range: bytes=0-0 here: Content-Length would be 1 byte instead of real file size! */
 
         pthread_mutex_lock(&g_mutex);
         idx = find_item_idx_locked(id);
@@ -1375,7 +1375,7 @@ static void run_download_item(int id) {
         target_conns = is_usb_path(dir) ? def_usb : def_int;
     }
     if (target_conns > MAX_CONNS) target_conns = MAX_CONNS;
-    if (!accept_ranges || total_size < MIN_MULTI_SIZE || target_conns <= 1) {
+    if (!accept_ranges || total_size < (16 * 1024 * 1024) || target_conns <= 1) {
         run_download_single(id, tmpl, url, dir, name, referer, total_size, accept_ranges);
         sceHttp2DeleteTemplate(tmpl);
         return;
