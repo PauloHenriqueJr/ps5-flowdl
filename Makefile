@@ -5,7 +5,7 @@ export LLVM_CONFIG
 
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
-VERSION := 1.0.3
+VERSION := 1.0.4
 ELF := FlowDL_v$(VERSION).elf
 SHA := $(ELF).sha256
 

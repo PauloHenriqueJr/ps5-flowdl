@@ -554,14 +554,21 @@ static void resolve_relative_url(const char *base, const char *loc, char *out, s
 }
 
 static int create_http_template(bool insecure) {
-    (void)insecure;
-    log_msg("http2", "creating template (ctx=%d)", g_http_ctx_id);
+    log_msg("http2", "creating template (ctx=%d, insecure=%d)", g_http_ctx_id, insecure ? 1 : 0);
     int tmpl = sceHttp2CreateTemplate(g_http_ctx_id, FLOWDL_USER_AGENT, 3, 1);
     log_msg("http2", "template=%d (0x%08x)", tmpl, (unsigned)tmpl);
     if (tmpl < 0) return tmpl;
     sceHttp2SetConnectTimeOut(tmpl, 12 * 1000000U);
     sceHttp2SetSendTimeOut(tmpl, 12 * 1000000U);
     sceHttp2SetRecvTimeOut(tmpl, 15 * 1000000U);
+    if (insecure) {
+        sceHttp2SslDisableOption(tmpl,
+            SCE_HTTP2_SSL_SERVER_VERIFY |
+            SCE_HTTP2_SSL_CN_CHECK |
+            SCE_HTTP2_SSL_NOT_AFTER_CHECK |
+            SCE_HTTP2_SSL_NOT_BEFORE_CHECK);
+        sceHttp2SetSslCallback(tmpl, ssl_verify_allow_all, NULL);
+    }
     return tmpl;
 }
 
