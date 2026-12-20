@@ -14,7 +14,7 @@
 #include <sys/user.h>
 #include <unistd.h>
 
-/* Automatic browser link-catcher aligned with jpemendonca/PS5-Download-Manager (src/catch.c).
+/* Automatic browser link-catcher for HTML hoster pages on PS5.
  * - Snapshots ALL memory slices of SceNKNetworkProc into g_old_hashes before watching.
  * - Filters strictly by site/extension/query disposition and blocks unrelated GitHub/Payload Manager URLs.
  * - Stops kernel_proc_copyout completely before queuing the captured direct download. */

@@ -17,7 +17,7 @@
  * - Uses libSceHttp (HTTP/1.1) — NOT libSceHttp2
  * - Loads 121 embedded Mozilla root CAs via sceHttpsLoadCert
  * - NEVER calls sceHttpsDisableOption (hangs/crashes FW 13.60)
- * - Uses 512 KB worker stacks (same as PS5-Download-Manager)
+ * - Uses 512 KB worker stacks for safe TLS handshakes
  * - Supports 1..64 concurrent HTTP/1.1 keep-alive connections
  * - Writes 100% SEQUENTIALLY from offset 0 -> EOF using a bounded 2 MB sliding window
  *   so exFAT/USB drives NEVER stall zero-filling multi-GB sparse gaps!
@@ -70,7 +70,7 @@ int sceHttpsLoadCert(int http_ctx, int ca_num, const ssl_data_t **ca_list,
 #define STREAM_BUF_SIZE   (1024 * 1024)      /* 1 MB buffer for non-range streams */
 #define MIN_MULTI_BYTES   (4 * 1024 * 1024)
 #define MAX_HOPS          10
-#define FLOWDL_UA         "PS5-Download-Manager FlowDL/1.0"
+#define FLOWDL_UA         "FlowDL/1.0 (PlayStation 5)"
 #define MAX_CHUNK_FAILS   6
 
 static int g_net_mem_id = -1;
