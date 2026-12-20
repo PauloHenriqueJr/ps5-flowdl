@@ -162,9 +162,23 @@
   }
   .file-row a { color: #60a5fa; text-decoration: none; cursor: pointer; font-weight: 600; }
   .hide { display: none; }
+  #toastBox {
+    position: fixed; top: 16px; right: 16px; z-index: 9999;
+    max-width: 360px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .toast {
+    background: #121a2a; color: #eef3fb; border: 1px solid #2a3a57;
+    border-left: 4px solid #22b9eb; border-radius: 10px;
+    padding: 12px 14px; font-size: 13px; line-height: 1.4;
+    box-shadow: 0 10px 28px rgba(0,0,0,.45);
+  }
+  .toast.ok { border-left-color: #22c55e; }
+  .toast.err { border-left-color: #ef4444; background: #221318; border-color: #5c222b; }
+  .toast.warn { border-left-color: #f59e0b; background: #241c10; border-color: #6b4e16; }
 </style>
 </head>
 <body>
+<div id="toastBox"></div>
 <div class="wrap">
   <header>
     <div class="brand">
@@ -542,6 +556,17 @@ var lastQrUrl = '';
 
 function $(id) { return document.getElementById(id); }
 
+function showToast(msg, kind) {
+  var box = $('toastBox');
+  if (!box) return;
+  var el = document.createElement('div');
+  el.className = 'toast ' + (kind || 'info');
+  el.textContent = msg;
+  el.onclick = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+  box.appendChild(el);
+  setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 4500);
+}
+
 function httpReq(method, url, body, cb) {
   var xhr = new XMLHttpRequest();
   xhr.open(method, url, true);
@@ -739,7 +764,7 @@ function renderDownloads(list) {
 
 function addDownload() {
   var url = $('dlUrl').value.replace(/^\s+|\s+$/g, '');
-  if (!url) { alert('Cole uma URL valida (http:// ou https://).'); return; }
+  if (!url) { showToast('Cole uma URL valida (http:// ou https://).', 'warn'); return; }
   var payload = {
     url: url,
     dir: $('dlDir').value || '/data/downloads',
@@ -754,7 +779,7 @@ function addDownload() {
     if (st !== 200) {
       var err = 'Erro ao adicionar.';
       try { err = JSON.parse(txt).error || err; } catch (e) {}
-      alert(err);
+      showToast(err, 'err');
       return;
     }
     $('dlUrl').value = '';
@@ -785,7 +810,7 @@ function replaceUrl(id) {
     if (st !== 200) {
       var err = 'URL invalida.';
       try { err = JSON.parse(txt).error || err; } catch (e) {}
-      alert(err);
+      showToast(err, 'err');
       return;
     }
     setTimeout(poll, 200);
@@ -825,10 +850,10 @@ function saveDebridKeys() {
   httpReq('POST', '/api/debrid', p, function (st) {
     if (st === 200) {
       $('keyRd').value = ''; $('keyTb').value = ''; $('keyAd').value = ''; $('keyPm').value = '';
-      alert('Chaves Debrid salvas com sucesso!');
+      showToast('Chaves Debrid salvas com sucesso!', 'ok');
       loadDebridStatus();
     } else {
-      alert('Erro ao salvar chaves.');
+      showToast('Erro ao salvar chaves.', 'err');
     }
   });
 }
@@ -912,7 +937,7 @@ function saveSettings() {
     notify_toast: $('setNotify').value === 'true'
   };
   httpReq('POST', '/api/settings', payload, function () {
-    alert('Ajustes salvos!');
+    showToast('Ajustes salvos!', 'ok');
     poll();
   });
 }
