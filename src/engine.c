@@ -820,6 +820,86 @@ done_worker:
     return NULL;
 }
 
+static void strip_url_fragment(char *url) {
+    char *hash = strchr(url, '#');
+    if (hash) *hash = '\0';
+}
+
+int engine_http_get_text(const char *url, const char *auth_bearer,
+                         char *out_buf, size_t out_sz, int *out_status) {
+    if (out_status) *out_status = 0;
+    if (out_buf && out_sz > 0) out_buf[0] = '\0';
+    int tmpl = create_http_template(true);
+    if (tmpl < 0) return -1;
+    int req = sceHttp2CreateRequestWithURL(tmpl, "GET", url, 0);
+    if (req < 0) { sceHttp2DeleteTemplate(tmpl); return -2; }
+    if (auth_bearer && auth_bearer[0]) {
+        char hdr[320];
+        snprintf(hdr, sizeof(hdr), "Bearer %s", auth_bearer);
+        sceHttp2AddRequestHeader(req, "Authorization", hdr, SCE_HTTP2_HEADER_OVERWRITE);
+    }
+    sceHttp2AddRequestHeader(req, "Accept", "application/json", SCE_HTTP2_HEADER_OVERWRITE);
+    int sr = sceHttp2SendRequest(req, NULL, 0);
+    if (sr < 0) {
+        sceHttp2DeleteRequest(req);
+        sceHttp2DeleteTemplate(tmpl);
+        return sr;
+    }
+    int st = 0;
+    sceHttp2GetStatusCode(req, &st);
+    if (out_status) *out_status = st;
+    size_t pos = 0;
+    while (pos + 1 < out_sz) {
+        int n = sceHttp2ReadData(req, out_buf + pos, out_sz - 1 - pos);
+        if (n <= 0) break;
+        pos += (size_t)n;
+    }
+    out_buf[pos] = '\0';
+    sceHttp2DeleteRequest(req);
+    sceHttp2DeleteTemplate(tmpl);
+    return 0;
+}
+
+int engine_http_post_form(const char *url, const char *auth_bearer,
+                          const char *content_type, const char *body,
+                          char *out_buf, size_t out_sz, int *out_status) {
+    if (out_status) *out_status = 0;
+    if (out_buf && out_sz > 0) out_buf[0] = '\0';
+    int tmpl = create_http_template(true);
+    if (tmpl < 0) return -1;
+    size_t blen = body ? strlen(body) : 0;
+    int req = sceHttp2CreateRequestWithURL(tmpl, "POST", url, blen);
+    if (req < 0) { sceHttp2DeleteTemplate(tmpl); return -2; }
+    if (auth_bearer && auth_bearer[0]) {
+        char hdr[320];
+        snprintf(hdr, sizeof(hdr), "Bearer %s", auth_bearer);
+        sceHttp2AddRequestHeader(req, "Authorization", hdr, SCE_HTTP2_HEADER_OVERWRITE);
+    }
+    if (content_type && content_type[0]) {
+        sceHttp2AddRequestHeader(req, "Content-Type", content_type, SCE_HTTP2_HEADER_OVERWRITE);
+    }
+    sceHttp2AddRequestHeader(req, "Accept", "application/json", SCE_HTTP2_HEADER_OVERWRITE);
+    int sr = sceHttp2SendRequest(req, body, blen);
+    if (sr < 0) {
+        sceHttp2DeleteRequest(req);
+        sceHttp2DeleteTemplate(tmpl);
+        return sr;
+    }
+    int st = 0;
+    sceHttp2GetStatusCode(req, &st);
+    if (out_status) *out_status = st;
+    size_t pos = 0;
+    while (pos + 1 < out_sz) {
+        int n = sceHttp2ReadData(req, out_buf + pos, out_sz - 1 - pos);
+        if (n <= 0) break;
+        pos += (size_t)n;
+    }
+    out_buf[pos] = '\0';
+    sceHttp2DeleteRequest(req);
+    sceHttp2DeleteTemplate(tmpl);
+    return 0;
+}
+
 static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *referer,
                       int64_t *out_size, bool *out_ranges,
                       char *out_ct, size_t ct_sz,
@@ -830,6 +910,7 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
     *out_ranges = false;
     out_ct[0] = out_cd[0] = out_etag[0] = out_err[0] = '\0';
 
+    strip_url_fragment(url);
     for (int hop = 0; hop < MAX_REDIR_HOPS; hop++) {
         pthread_mutex_lock(&g_mutex);
         int idx = find_item_idx_locked(id);
@@ -837,6 +918,7 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
         pthread_mutex_unlock(&g_mutex);
         if (stop) return false;
 
+        log_msg("probe", "#%d hop %d -> %s", id, hop + 1, url);
         int req = sceHttp2CreateRequestWithURL(tmpl, "GET", url, 0);
         if (req < 0) {
             snprintf(out_err, err_sz, "Falha ao criar requisicao (0x%08x).", (unsigned)req);
@@ -871,6 +953,7 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
         }
 
         sceHttp2GetAllResponseHeaders(req, &headers, &headers_len);
+        log_msg("probe", "#%d HTTP %d (hdrs=%zu)", id, status, headers_len);
 
         if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
             char loc[MAX_URL_LEN];
@@ -1289,7 +1372,10 @@ static void run_download_item(int id) {
         }
         wa->ctx = ctx;
         wa->widx = i;
-        if (pthread_create(&threads[spawned], NULL, segment_worker, wa) == 0) {
+        pthread_attr_t wattr;
+        pthread_attr_init(&wattr);
+        pthread_attr_setstacksize(&wattr, 512 * 1024);
+        if (pthread_create(&threads[spawned], &wattr, segment_worker, wa) == 0) {
             spawned++;
         } else {
             free(wa);
@@ -1297,6 +1383,7 @@ static void run_download_item(int id) {
             ctx->running_workers--;
             pthread_mutex_unlock(&ctx->write_mtx);
         }
+        pthread_attr_destroy(&wattr);
     }
 
     /* Monitor loop for live speed, ETA, and periodic state persistence */

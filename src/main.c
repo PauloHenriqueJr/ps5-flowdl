@@ -48,6 +48,7 @@ int main(void) {
             FLOWDL_VERSION, g_local_ip, FLOWDL_PORT, (int)getpid());
 
     settings_load();
+    debrid_load();
     queue_load();
 
     if (engine_init() != 0) {

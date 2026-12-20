@@ -24,8 +24,8 @@
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(circle at top right, #112240 0%, var(--bg) 52%);
-    color: var(--text);
+    background: #070a10;
+    color: #eef3fb;
     min-height: 100vh;
   }
   .wrap { max-width: 1040px; margin: 0 auto; padding: 20px 16px 72px; }
@@ -36,141 +36,130 @@
   .brand { display: flex; align-items: center; gap: 12px; }
   .logo {
     width: 44px; height: 44px; border-radius: 12px;
-    background: linear-gradient(135deg, var(--accent), var(--cyan));
-    display: grid; place-items: center; font-weight: 800; font-size: 18px;
-    box-shadow: 0 10px 26px rgba(59,130,246,.35);
+    background: #1a4b84; border: 2px solid #22b9eb;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 16px; color: #eef3fb;
   }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
-  .sub { font-size: 12px; color: var(--muted); }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { font-size: 12px; color: #8a9ab8; }
   .head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pill {
     display: inline-flex; align-items: center; gap: 8px;
-    background: var(--surface); border: 1px solid var(--border);
-    padding: 7px 13px; border-radius: 999px; font-size: 12px; color: var(--muted);
+    background: #0f1520; border: 1px solid #233049;
+    padding: 7px 13px; border-radius: 999px; font-size: 12px; color: #8a9ab8;
   }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-  .dot.off { background: var(--err); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
+  .dot.off { background: #ef4444; }
 
   nav.tabs {
     display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;
-    border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    border-bottom: 1px solid #233049; padding-bottom: 10px;
   }
   nav.tabs button {
-    background: transparent; border: 1px solid transparent; color: var(--muted);
-    padding: 8px 15px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 13px;
+    background: transparent; border: 1px solid transparent; color: #8a9ab8;
+    padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 13px;
   }
   nav.tabs button.active {
-    background: var(--surface-2); color: var(--text); border-color: var(--border);
+    background: #161f30; color: #eef3fb; border-color: #233049;
   }
 
   .card {
-    background: rgba(15, 21, 32, .94); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 18px; margin-bottom: 14px;
+    background: #0f1520; border: 1px solid #233049;
+    border-radius: 14px; padding: 18px; margin-bottom: 14px;
   }
-  .hero-grid {
-    display: grid; grid-template-columns: 1fr 220px; gap: 14px; margin-bottom: 16px;
-  }
-  @media (max-width: 780px) { .hero-grid { grid-template-columns: 1fr; } }
-
-  .storage-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;
-  }
+  .hero-grid { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+  .storage-grid { flex: 1; min-width: 260px; display: flex; gap: 10px; flex-wrap: wrap; }
   .disk {
-    background: var(--surface); border: 1px solid var(--border);
+    flex: 1; min-width: 200px; background: #0f1520; border: 1px solid #233049;
     border-radius: 12px; padding: 13px;
   }
   .disk-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 7px; }
-  .disk-meta { font-size: 11px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
+  .disk-meta { font-size: 11px; color: #8a9ab8; margin-top: 6px; display: flex; justify-content: space-between; }
   .bar { height: 7px; background: #0a0f18; border-radius: 999px; overflow: hidden; }
-  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--cyan)); border-radius: 999px; transition: width .25s ease; }
+  .bar > i { display: block; height: 100%; background: #22b9eb; border-radius: 999px; }
 
   .qr-card {
-    background: var(--surface); border: 1px solid var(--border);
+    width: 200px; background: #0f1520; border: 1px solid #233049;
     border-radius: 12px; padding: 12px; text-align: center;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   }
   .qr-box {
     background: #fff; padding: 8px; border-radius: 10px;
-    width: 148px; height: 148px; display: grid; place-items: center;
+    width: 144px; height: 144px; margin: 0 auto 6px;
   }
   .qr-box svg { width: 100%; height: 100%; display: block; }
-  .qr-url { font-size: 11px; color: var(--muted); word-break: break-all; }
+  .qr-url { font-size: 11px; color: #8a9ab8; word-break: break-all; }
 
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  label { display: block; font-size: 12px; color: #8a9ab8; margin-bottom: 4px; font-weight: 600; }
   input, select {
-    width: 100%; background: #0a0f18; color: var(--text);
-    border: 1px solid var(--border); border-radius: 9px;
+    width: 100%; background: #0a0f18; color: #eef3fb;
+    border: 1px solid #233049; border-radius: 9px;
     padding: 10px 12px; font-size: 14px; outline: none;
   }
-  input:focus, select:focus { border-color: var(--accent); }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
-  .row-3 { display: grid; grid-template-columns: 1.4fr 1fr .8fr; gap: 12px; margin-top: 10px; }
-  @media (max-width: 720px) { .row, .row-3 { grid-template-columns: 1fr; } }
+  input:focus, select:focus { border-color: #3b82f6; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .col { flex: 1; min-width: 220px; }
 
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .chip {
-    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    background: #161f30; border: 1px solid #233049; color: #8a9ab8;
     font-size: 11px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
   }
-  .chip:hover { color: var(--text); border-color: var(--accent); }
-
   .actions-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
   .btn {
-    background: var(--accent); color: #fff; border: 0; border-radius: 9px;
+    background: #3b82f6; color: #fff; border: 0; border-radius: 9px;
     padding: 10px 16px; font-weight: 600; font-size: 13px; cursor: pointer;
   }
-  .btn:hover { background: var(--accent-2); }
-  .btn.sec { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-  .btn.sec:hover { border-color: var(--accent); }
-  .btn.warn { background: rgba(245,158,11,.15); color: #fbbf24; border: 1px solid rgba(245,158,11,.35); }
-  .btn.err { background: rgba(239,68,68,.15); color: #f87171; border: 1px solid rgba(239,68,68,.35); }
+  .btn.sec { background: #161f30; color: #eef3fb; border: 1px solid #233049; }
+  .btn.warn { background: #3b2d10; color: #fbbf24; border: 1px solid #78530f; }
+  .btn.err { background: #3b1414; color: #f87171; border: 1px solid #7f1d1d; }
   .btn.sm { padding: 6px 10px; font-size: 12px; }
 
-  .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: #8a9ab8; cursor: pointer; }
   .chk input { width: auto; }
 
   .dl-item {
-    background: var(--surface); border: 1px solid var(--border);
+    background: #0f1520; border: 1px solid #233049;
     border-radius: 12px; padding: 14px; margin-bottom: 10px;
   }
   .dl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
   .dl-name { font-weight: 700; font-size: 14px; word-break: break-all; }
-  .dl-sub { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-all; }
+  .dl-sub { font-size: 12px; color: #8a9ab8; margin-top: 3px; word-break: break-all; }
   .badges { display: flex; gap: 4px; flex-wrap: wrap; }
   .badge {
     font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
-    text-transform: uppercase; letter-spacing: .04em;
+    text-transform: uppercase;
   }
-  .b-queued { background: rgba(59,130,246,.16); color: #60a5fa; }
-  .b-probing, .b-downloading { background: rgba(34,197,94,.16); color: #4ade80; }
-  .b-paused { background: rgba(245,158,11,.16); color: #fbbf24; }
-  .b-done { background: rgba(34,197,94,.22); color: #86efac; }
-  .b-error { background: rgba(239,68,68,.18); color: #f87171; }
-  .b-usb { background: rgba(6,182,212,.16); color: #22d3ee; }
-  .b-conn { background: rgba(139,92,246,.18); color: #c4b5fd; }
+  .b-queued { background: #172a4a; color: #60a5fa; }
+  .b-probing, .b-downloading { background: #123322; color: #4ade80; }
+  .b-paused { background: #3b2d10; color: #fbbf24; }
+  .b-done { background: #143d26; color: #86efac; }
+  .b-error { background: #3b1414; color: #f87171; }
+  .b-usb { background: #0f323d; color: #22d3ee; }
+  .b-conn { background: #291d4a; color: #c4b5fd; }
 
   .dl-stats {
-    display: flex; justify-content: space-between; font-size: 12px; color: var(--muted);
+    display: flex; justify-content: space-between; font-size: 12px; color: #8a9ab8;
     margin: 8px 0 6px; flex-wrap: wrap; gap: 6px;
   }
   .dl-err {
     margin-top: 8px; font-size: 12px; color: #fca5a5;
-    background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.25);
+    background: #2b1212; border: 1px solid #6b1d1d;
     padding: 8px 10px; border-radius: 8px;
   }
   .dl-btns { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-  .empty { text-align: center; color: var(--muted); padding: 28px 12px; font-size: 13px; }
+  .empty { text-align: center; color: #8a9ab8; padding: 24px 12px; font-size: 13px; }
+  .status-pill { font-size: 11px; color: #4ade80; font-weight: 600; margin-left: 6px; }
+  .status-pill.off { color: #8a9ab8; }
 
   pre.logs {
-    background: #080b10; border: 1px solid var(--border); border-radius: 8px;
+    background: #080b10; border: 1px solid #233049; border-radius: 8px;
     padding: 12px; max-height: 460px; overflow: auto; font-size: 12px;
     line-height: 1.5; color: #c7d2e5; white-space: pre-wrap; margin: 0;
   }
   .file-row {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 8px 10px; border-bottom: 1px solid rgba(37,48,71,.5); font-size: 13px;
+    padding: 8px 10px; border-bottom: 1px solid #1b2538; font-size: 13px;
   }
-  .file-row:last-child { border-bottom: 0; }
   .file-row a { color: #60a5fa; text-decoration: none; cursor: pointer; font-weight: 600; }
   .hide { display: none; }
 </style>
@@ -182,7 +171,7 @@
       <div class="logo">FD</div>
       <div>
         <h1>FlowDL</h1>
-        <div class="sub">Downloads nativos no PS5 • Até 64 conexões • SSD interno e externo • Atalho na aba Mídia</div>
+        <div class="sub">Downloads nativos no PS5 &bull; At&eacute; 64 conex&otilde;es &bull; Debrid &bull; SSD interno e externo</div>
       </div>
     </div>
     <div class="head-right">
@@ -203,10 +192,11 @@
   </div>
 
   <nav class="tabs">
-    <button class="active" data-tab="downloads">Downloads</button>
-    <button data-tab="files">Arquivos</button>
-    <button data-tab="logs">Logs</button>
-    <button data-tab="settings">Ajustes</button>
+    <button id="tbtn-downloads" class="active" onclick="showTab('downloads')">Downloads</button>
+    <button id="tbtn-debrid" onclick="showTab('debrid')">Debrid</button>
+    <button id="tbtn-files" onclick="showTab('files')">Arquivos</button>
+    <button id="tbtn-logs" onclick="showTab('logs')">Logs</button>
+    <button id="tbtn-settings" onclick="showTab('settings')">Ajustes</button>
   </nav>
 
   <section id="tab-downloads">
@@ -214,10 +204,10 @@
       <label for="dlUrl">Link direto do arquivo (HTTP / HTTPS)</label>
       <input id="dlUrl" type="url" placeholder="https://servidor.com/arquivo.pkg">
 
-      <div class="row-3">
-        <div>
+      <div class="row">
+        <div class="col">
           <label for="dlDir">Pasta de destino (SSD interno ou externo)</label>
-          <input id="dlDir" type="text" value="/data/downloads">
+          <input id="dlDir" type="text" value="/data/downloads" oninput="updateModeHint()">
           <div class="chips">
             <span class="chip" onclick="setDir('/data/downloads')">/data/downloads</span>
             <span class="chip" onclick="setDir('/data/homebrew')">/data/homebrew</span>
@@ -227,30 +217,30 @@
             <span class="chip" onclick="setDir('/mnt/ext0')">/mnt/ext0</span>
           </div>
         </div>
-        <div>
+        <div class="col">
           <label for="dlName">Nome do arquivo (opcional)</label>
           <input id="dlName" type="text" placeholder="Detectado automaticamente">
         </div>
-        <div>
-          <label for="dlConns">Conexões simultâneas</label>
+        <div class="col" style="max-width:200px;">
+          <label for="dlConns">Conex&otilde;es</label>
           <select id="dlConns">
-            <option value="0" selected>Auto (recomendado)</option>
+            <option value="0" selected>Auto</option>
             <option value="1">1 (sequencial)</option>
-            <option value="4">4 conexões</option>
-            <option value="8">8 conexões</option>
-            <option value="16">16 conexões</option>
-            <option value="32">32 conexões</option>
-            <option value="64">64 conexões (máx.)</option>
+            <option value="4">4 conex&otilde;es</option>
+            <option value="8">8 conex&otilde;es</option>
+            <option value="16">16 conex&otilde;es</option>
+            <option value="32">32 conex&otilde;es</option>
+            <option value="64">64 conex&otilde;es</option>
           </select>
         </div>
       </div>
 
       <div class="row">
-        <div>
+        <div class="col">
           <label for="dlRef">Referer (opcional)</label>
           <input id="dlRef" type="text" placeholder="https://site-origem.com/">
         </div>
-        <div style="display:flex;align-items:flex-end;">
+        <div class="col" style="display:flex;align-items:flex-end;">
           <label class="chk" style="margin-bottom:10px;">
             <input type="checkbox" id="dlInsecure" checked>
             Ignorar erro de certificado SSL
@@ -259,12 +249,77 @@
       </div>
 
       <div class="actions-row">
-        <span class="sub" id="modeHint">Gravação em blocos de 1 MB serializados para rodar liso tanto no SSD interno quanto no USB/exFAT.</span>
-        <button class="btn" onclick="addDownload()">Adicionar à fila</button>
+        <span class="sub" id="modeHint">Escrita em blocos de 1 MB serializados para SSD interno e USB/exFAT.</span>
+        <button class="btn" onclick="addDownload()">Adicionar &agrave; fila</button>
       </div>
     </div>
 
     <div id="dlList"></div>
+  </section>
+
+  <section id="tab-debrid" class="hide">
+    <div class="card">
+      <label for="debLink">Link de hoster ou magnet para liberar via Debrid</label>
+      <input id="debLink" type="text" placeholder="https://1fichier.com/... ou magnet:?xt=...">
+      <div class="row">
+        <div class="col">
+          <label for="debProvider">Provedor</label>
+          <select id="debProvider">
+            <option value="realdebrid">Real-Debrid</option>
+            <option value="torbox">TorBox</option>
+            <option value="alldebrid">AllDebrid</option>
+            <option value="premiumize">Premiumize</option>
+          </select>
+        </div>
+        <div class="col">
+          <label for="debDir">Pasta de destino</label>
+          <input id="debDir" type="text" value="/data/downloads">
+        </div>
+        <div class="col" style="max-width:190px;">
+          <label for="debConns">Conex&otilde;es</label>
+          <select id="debConns">
+            <option value="0" selected>Auto</option>
+            <option value="4">4</option>
+            <option value="8">8</option>
+            <option value="16">16</option>
+            <option value="32">32</option>
+            <option value="64">64</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions-row">
+        <span class="sub" id="debMsg">As chaves ficam salvas localmente em /data/flowdl/debrid.json no PS5.</span>
+        <button class="btn" onclick="sendDebridDownload()">Liberar e baixar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:10px;">Chaves de API dos provedores</div>
+      <div class="row">
+        <div class="col">
+          <label>Real-Debrid <span id="st-rd" class="status-pill off">n&atilde;o configurada</span></label>
+          <input id="keyRd" type="password" placeholder="Cole sua API key (em branco mant&eacute;m a atual)">
+        </div>
+        <div class="col">
+          <label>TorBox <span id="st-tb" class="status-pill off">n&atilde;o configurada</span></label>
+          <input id="keyTb" type="password" placeholder="Cole sua API key (em branco mant&eacute;m a atual)">
+        </div>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label>AllDebrid <span id="st-ad" class="status-pill off">n&atilde;o configurada</span></label>
+          <input id="keyAd" type="password" placeholder="Cole sua API key (em branco mant&eacute;m a atual)">
+        </div>
+        <div class="col">
+          <label>Premiumize <span id="st-pm" class="status-pill off">n&atilde;o configurada</span></label>
+          <input id="keyPm" type="password" placeholder="Cole sua API key (em branco mant&eacute;m a atual)">
+        </div>
+      </div>
+      <div class="actions-row">
+        <span class="sub">Dica: por seguran&ccedil;a, as chaves salvas nunca s&atilde;o exibidas de volta na tela.</span>
+        <button class="btn sec" onclick="saveDebridKeys()">Salvar chaves</button>
+      </div>
+    </div>
   </section>
 
   <section id="tab-files" class="hide">
@@ -283,7 +338,7 @@
   <section id="tab-logs" class="hide">
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <span class="sub">Últimas linhas de /data/flowdl/flowdl.log</span>
+        <span class="sub">&Uacute;ltimas linhas de /data/flowdl/flowdl.log</span>
         <button class="btn sec sm" onclick="loadLogs()">Atualizar logs</button>
       </div>
       <pre class="logs" id="logsBox">Carregando...</pre>
@@ -293,12 +348,12 @@
   <section id="tab-settings" class="hide">
     <div class="card">
       <div class="row">
-        <div>
-          <label for="setDir">Pasta padrão</label>
+        <div class="col">
+          <label for="setDir">Pasta padr&atilde;o</label>
           <input id="setDir" type="text" value="/data/downloads">
         </div>
-        <div>
-          <label for="setNotify">Notificações no PS5</label>
+        <div class="col">
+          <label for="setNotify">Notifica&ccedil;&otilde;es no PS5</label>
           <select id="setNotify">
             <option value="true">Ativadas</option>
             <option value="false">Desativadas</option>
@@ -306,16 +361,16 @@
         </div>
       </div>
       <div class="row">
-        <div>
-          <label for="setConnsInt">Conexões padrão (SSD interno)</label>
+        <div class="col">
+          <label for="setConnsInt">Conex&otilde;es padr&atilde;o (SSD interno)</label>
           <select id="setConnsInt">
             <option value="1">1</option><option value="4">4</option>
             <option value="8" selected>8</option><option value="16">16</option>
             <option value="32">32</option><option value="64">64</option>
           </select>
         </div>
-        <div>
-          <label for="setConnsUsb">Conexões padrão (SSD/HD externo USB)</label>
+        <div class="col">
+          <label for="setConnsUsb">Conex&otilde;es padr&atilde;o (SSD/HD externo USB)</label>
           <select id="setConnsUsb">
             <option value="1">1</option><option value="4" selected>4</option>
             <option value="8">8</option><option value="16">16</option>
@@ -324,8 +379,8 @@
         </div>
       </div>
       <div class="row">
-        <label class="chk"><input type="checkbox" id="setInsecure" checked> Ignorar SSL por padrão</label>
-        <label class="chk"><input type="checkbox" id="setAutoResume"> Retomar downloads ao iniciar o payload</label>
+        <label class="chk"><input type="checkbox" id="setInsecure" checked> Ignorar SSL por padr&atilde;o</label>
+        <label class="chk"><input type="checkbox" id="setAutoResume"> Retomar downloads ao iniciar</label>
       </div>
       <div class="actions-row">
         <button class="btn err sm" onclick="shutdownPayload()">Encerrar FlowDL</button>
@@ -336,23 +391,23 @@
 </div>
 
 <script>
-/* Compact offline QR Code SVG encoder (Byte mode, ECC Level L, Versions 1..4) */
-const QREnc = (() => {
-  const GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
-  let x = 1;
-  for (let i = 0; i < 255; i++) {
+/* 100% pure ES5 for maximum compatibility with the PS5 built-in WebKit browser */
+var QREnc = (function () {
+  var GF_EXP = [], GF_LOG = [];
+  var x = 1, i, j;
+  for (i = 0; i < 255; i++) {
     GF_EXP[i] = x; GF_LOG[x] = i;
-    x <<= 1; if (x & 256) x ^= 0x11d;
+    x = x << 1; if (x & 256) x = x ^ 0x11d;
   }
-  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
-  const gmul = (a, b) => (a && b) ? GF_EXP[GF_LOG[a] + GF_LOG[b]] : 0;
-
+  for (i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+  function gmul(a, b) { return (a && b) ? GF_EXP[GF_LOG[a] + GF_LOG[b]] : 0; }
   function rsGenPoly(ecLen) {
-    let p = [1];
-    for (let i = 0; i < ecLen; i++) {
-      const np = new Array(p.length + 1).fill(0);
-      const r = GF_EXP[i];
-      for (let j = 0; j < p.length; j++) {
+    var p = [1], np, r;
+    for (i = 0; i < ecLen; i++) {
+      np = [];
+      for (j = 0; j < p.length + 1; j++) np[j] = 0;
+      r = GF_EXP[i];
+      for (j = 0; j < p.length; j++) {
         np[j] ^= p[j];
         np[j + 1] ^= gmul(p[j], r);
       }
@@ -361,368 +416,441 @@ const QREnc = (() => {
     return p;
   }
   function rsEncode(data, ecLen) {
-    const gen = rsGenPoly(ecLen);
-    const out = new Uint8Array(ecLen);
-    for (let i = 0; i < data.length; i++) {
-      const f = data[i] ^ out[0];
-      out.copyWithin(0, 1); out[ecLen - 1] = 0;
-      if (f) for (let j = 0; j < ecLen; j++) out[j] ^= gmul(gen[j + 1], f);
+    var gen = rsGenPoly(ecLen), out = [], f;
+    for (i = 0; i < ecLen; i++) out[i] = 0;
+    for (i = 0; i < data.length; i++) {
+      f = data[i] ^ out[0];
+      for (j = 0; j < ecLen - 1; j++) out[j] = out[j + 1];
+      out[ecLen - 1] = 0;
+      if (f) for (j = 0; j < ecLen; j++) out[j] ^= gmul(gen[j + 1], f);
     }
     return out;
   }
-
-  // [version, dataCodewords, ecCodewords, alignCenters]
-  const SPECS = [
+  var SPECS = [
     [1, 19, 7, []],
     [2, 34, 10, [6, 18]],
     [3, 55, 15, [6, 22]],
     [4, 80, 20, [6, 26]]
   ];
-
+  function strBytes(s) {
+    var b = [];
+    for (var k = 0; k < s.length; k++) b.push(s.charCodeAt(k) & 0xFF);
+    return b;
+  }
   function encode(str) {
-    const bytes = new TextEncoder().encode(str);
-    const spec = SPECS.find(s => bytes.length + 2 <= s[1]) || SPECS[SPECS.length - 1];
-    const [ver, dataCap, ecLen, align] = spec;
-    const size = ver * 4 + 17;
-
-    const bits = [];
-    const pushBits = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1); };
-    pushBits(0b0100, 4); // byte mode
+    var bytes = strBytes(str);
+    var spec = SPECS[SPECS.length - 1];
+    for (var s = 0; s < SPECS.length; s++) {
+      if (bytes.length + 2 <= SPECS[s][1]) { spec = SPECS[s]; break; }
+    }
+    var ver = spec[0], dataCap = spec[1], ecLen = spec[2], align = spec[3];
+    var size = ver * 4 + 17;
+    var bits = [];
+    function pushBits(val, n) {
+      for (var k = n - 1; k >= 0; k--) bits.push((val >> k) & 1);
+    }
+    pushBits(4, 4);
     pushBits(bytes.length, 8);
-    for (const b of bytes) pushBits(b, 8);
-    pushBits(0, Math.min(4, dataCap * 8 - bits.length));
-    while (bits.length % 8) bits.push(0);
-
-    const data = [];
-    for (let i = 0; i < bits.length; i += 8) {
-      let byte = 0;
-      for (let j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
-      data.push(byte);
+    for (var k = 0; k < bytes.length; k++) pushBits(bytes[k], 8);
+    var term = Math.min(4, dataCap * 8 - bits.length);
+    pushBits(0, term);
+    while (bits.length % 8 !== 0) bits.push(0);
+    var data = [];
+    for (k = 0; k < bits.length; k += 8) {
+      var bt = 0;
+      for (var b = 0; b < 8; b++) bt = (bt << 1) | bits[k + b];
+      data.push(bt);
     }
-    let pad = 0;
+    var pad = 0;
     while (data.length < dataCap) data.push((pad++ % 2 === 0) ? 0xEC : 0x11);
-    const ec = rsEncode(data, ecLen);
-    const full = data.concat(Array.from(ec));
+    var ec = rsEncode(data, ecLen);
+    var full = data.concat(ec);
 
-    const m = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
-    const fn = Array.from({ length: size }, () => new Uint8Array(size));
-
-    const setF = (r, c, v) => { if (r >= 0 && c >= 0 && r < size && c < size) { m[r][c] = v ? 1 : 0; fn[r][c] = 1; } };
-    const finder = (r0, c0) => {
-      for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
-        const inside = r >= 0 && r <= 6 && c >= 0 && c <= 6;
-        const on = inside && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
-        setF(r0 + r, c0 + c, on);
-      }
-    };
-    finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
-    for (let i = 8; i < size - 8; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
-    setF(size - 8, 8, 1);
-
-    if (align.length) {
-      for (const ar of align) for (const ac of align) {
-        if (fn[ar][ac]) continue;
-        for (let r = -2; r <= 2; r++) for (let c = -2; c <= 2; c++) {
-          setF(ar + r, ac + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
-        }
+    var m = [], fn = [], r, c;
+    for (r = 0; r < size; r++) {
+      m[r] = []; fn[r] = [];
+      for (c = 0; c < size; c++) { m[r][c] = -1; fn[r][c] = 0; }
+    }
+    function setF(rr, cc, v) {
+      if (rr >= 0 && cc >= 0 && rr < size && cc < size) { m[rr][cc] = v ? 1 : 0; fn[rr][cc] = 1; }
+    }
+    function finder(r0, c0) {
+      for (var rr = -1; rr <= 7; rr++) for (var cc = -1; cc <= 7; cc++) {
+        var inside = rr >= 0 && rr <= 6 && cc >= 0 && cc <= 6;
+        var on = inside && (rr === 0 || rr === 6 || cc === 0 || cc === 6 || (rr >= 2 && rr <= 4 && cc >= 2 && cc <= 4));
+        setF(r0 + rr, c0 + cc, on);
       }
     }
-    // reserve format info
-    for (let i = 0; i < 9; i++) { if (!fn[8][i]) setF(8, i, 0); if (!fn[i][8]) setF(i, 8, 0); }
-    for (let i = size - 8; i < size; i++) { if (!fn[8][i]) setF(8, i, 0); if (!fn[i][8]) setF(i, 8, 0); }
-
-    let bi = 0;
-    const totalBits = full.length * 8;
-    let dir = -1;
-    for (let col = size - 1; col > 0; col -= 2) {
+    finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
+    for (k = 8; k < size - 8; k++) { setF(6, k, k % 2 === 0); setF(k, 6, k % 2 === 0); }
+    setF(size - 8, 8, 1);
+    for (var ai = 0; ai < align.length; ai++) for (var aj = 0; aj < align.length; aj++) {
+      var ar = align[ai], ac = align[aj];
+      if (fn[ar][ac]) continue;
+      for (var rr = -2; rr <= 2; rr++) for (var cc = -2; cc <= 2; cc++) {
+        setF(ar + rr, ac + cc, Math.max(Math.abs(rr), Math.abs(cc)) !== 1);
+      }
+    }
+    for (k = 0; k < 9; k++) { if (!fn[8][k]) setF(8, k, 0); if (!fn[k][8]) setF(k, 8, 0); }
+    for (k = size - 8; k < size; k++) { if (!fn[8][k]) setF(8, k, 0); if (!fn[k][8]) setF(k, 8, 0); }
+    var bi = 0, totalBits = full.length * 8, dir = -1;
+    for (var col = size - 1; col > 0; col -= 2) {
       if (col === 6) col--;
-      for (let i = 0; i < size; i++) {
-        const r = dir === -1 ? size - 1 - i : i;
-        for (let k = 0; k < 2; k++) {
-          const c = col - k;
+      for (k = 0; k < size; k++) {
+        r = dir === -1 ? size - 1 - k : k;
+        for (var kk = 0; kk < 2; kk++) {
+          c = col - kk;
           if (fn[r][c]) continue;
-          let bit = 0;
+          var bit = 0;
           if (bi < totalBits) { bit = (full[bi >> 3] >> (7 - (bi & 7))) & 1; bi++; }
-          if ((r + c) % 2 === 0) bit ^= 1; // mask 0
+          if ((r + c) % 2 === 0) bit ^= 1;
           m[r][c] = bit;
         }
       }
       dir = -dir;
     }
-
-    // Format info for ECC L (01) + mask 0 (000) -> 0x77c4
-    const fmt = 0x77c4;
-    const fbits = [];
-    for (let i = 14; i >= 0; i--) fbits.push((fmt >> i) & 1);
-    const coords1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
-    const coords2 = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
-    for (let i = 0; i < 15; i++) {
-      m[coords1[i][0]][coords1[i][1]] = fbits[i];
-      m[coords2[i][0]][coords2[i][1]] = fbits[i];
+    var fmt = 0x77c4, fbits = [];
+    for (k = 14; k >= 0; k--) fbits.push((fmt >> k) & 1);
+    var c1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    var c2 = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
+    for (k = 0; k < 15; k++) { m[c1[k][0]][c1[k][1]] = fbits[k]; m[c2[k][0]][c2[k][1]] = fbits[k]; }
+    var q = 2, vb = size + q * 2, d = '';
+    for (r = 0; r < size; r++) for (c = 0; c < size; c++) {
+      if (m[r][c] === 1) d += 'M' + (c + q) + ',' + (r + q) + 'h1v1h-1z';
     }
-
-    const q = 2, vb = size + q * 2;
-    let d = '';
-    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
-      if (m[r][c] === 1) d += `M${c+q},${r+q}h1v1h-1z`;
-    }
-    return `<svg viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges"><rect width="${vb}" height="${vb}" fill="#fff"/><path d="${d}" fill="#0b0f18"/></svg>`;
+    return '<svg viewBox="0 0 ' + vb + ' ' + vb + '" shape-rendering="crispEdges"><rect width="' + vb + '" height="' + vb + '" fill="#fff"/><path d="' + d + '" fill="#0b0f18"/></svg>';
   }
-  return { encode };
+  return { encode: encode };
 })();
 
-const STATE_LABEL = {
-  queued: 'Na fila',
-  probing: 'Conectando',
-  downloading: 'Baixando',
-  paused: 'Pausado',
-  done: 'Concluído',
-  error: 'Erro',
-  cancelled: 'Cancelado'
+var STATE_LABEL = {
+  queued: 'Na fila', probing: 'Conectando', downloading: 'Baixando',
+  paused: 'Pausado', done: 'Conclu&iacute;do', error: 'Erro', cancelled: 'Cancelado'
 };
 
-let settingsLoaded = false;
-let currentPanelUrl = '';
-let lastQrUrl = '';
+var settingsLoaded = false;
+var currentPanelUrl = '';
+var lastQrUrl = '';
+
+function $(id) { return document.getElementById(id); }
+
+function httpReq(method, url, body, cb) {
+  var xhr = new XMLHttpRequest();
+  xhr.open(method, url, true);
+  xhr.timeout = 12000;
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState === 4) cb(xhr.status, xhr.responseText || '');
+  };
+  xhr.ontimeout = function () { cb(0, ''); };
+  xhr.onerror = function () { cb(0, ''); };
+  if (body !== null && body !== undefined) {
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.send(JSON.stringify(body));
+  } else {
+    xhr.send();
+  }
+}
 
 function fmtBytes(b) {
-  if (b == null || b < 0) return '?';
-  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let i = 0, v = b;
+  if (b === null || b === undefined || b < 0) return '?';
+  var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0, v = b;
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return (i === 0 ? v : v.toFixed(i >= 3 ? 2 : 1)) + ' ' + u[i];
 }
 function fmtSpeed(bps) { return (!bps || bps <= 0) ? '0 B/s' : fmtBytes(bps) + '/s'; }
 function fmtEta(rem, bps) {
   if (!rem || rem <= 0 || !bps || bps <= 0) return '--';
-  const s = Math.floor(rem / bps);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  var s = Math.floor(rem / bps), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   if (h > 0) return h + 'h ' + m + 'm';
   if (m > 0) return m + 'm ' + sec + 's';
   return sec + 's';
 }
 function esc(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function setDir(d) {
-  document.getElementById('dlDir').value = d;
+  $('dlDir').value = d;
   updateModeHint();
 }
 function updateModeHint() {
-  const d = document.getElementById('dlDir').value || '';
-  const isUsb = d.startsWith('/mnt/usb') || d.startsWith('/usb') || d.startsWith('/mnt/ext');
-  document.getElementById('modeHint').textContent = isUsb
-    ? 'SSD/HD externo detectado: aceita até 64 conexões com gravação em blocos de 1 MB serializados.'
-    : 'SSD interno (/data): multi-conexão até 64 conexões com pausa/cancelamento instantâneo.';
+  var d = $('dlDir').value || '';
+  var isUsb = (d.indexOf('/mnt/usb') === 0 || d.indexOf('/usb') === 0 || d.indexOf('/mnt/ext') === 0);
+  $('modeHint').innerHTML = isUsb
+    ? 'SSD/HD externo detectado: aceita at&eacute; 64 conex&otilde;es com grava&ccedil;&atilde;o em blocos de 1 MB.'
+    : 'SSD interno (/data): multi-conex&atilde;o at&eacute; 64 conex&otilde;es com pausa/cancelamento instant&acirc;neo.';
 }
-document.getElementById('dlDir').addEventListener('input', updateModeHint);
-
 function copyPanelUrl() {
   if (!currentPanelUrl) return;
-  navigator.clipboard?.writeText(currentPanelUrl).then(() => alert('Link copiado: ' + currentPanelUrl))
-    .catch(() => prompt('Copie o link:', currentPanelUrl));
+  if (window.prompt) window.prompt('Copie o link do painel:', currentPanelUrl);
 }
 
-document.querySelectorAll('nav.tabs button').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const tab = btn.dataset.tab;
-    document.querySelectorAll('section[id^="tab-"]').forEach(s => s.classList.add('hide'));
-    document.getElementById('tab-' + tab).classList.remove('hide');
-    if (tab === 'files') loadFiles();
-    if (tab === 'logs') loadLogs();
-  });
-});
+function showTab(tab) {
+  var tabs = ['downloads', 'debrid', 'files', 'logs', 'settings'];
+  for (var i = 0; i < tabs.length; i++) {
+    var t = tabs[i];
+    var btn = $('tbtn-' + t);
+    var sec = $('tab-' + t);
+    if (btn) btn.className = (t === tab) ? 'active' : '';
+    if (sec) sec.className = (t === tab) ? '' : 'hide';
+  }
+  if (tab === 'files') loadFiles();
+  if (tab === 'logs') loadLogs();
+  if (tab === 'debrid') loadDebridStatus();
+}
 
-async function poll() {
-  try {
-    const r = await fetch('/api/status', { cache: 'no-store' });
-    const data = await r.json();
-    document.getElementById('connDot').classList.remove('off');
-    document.getElementById('connText').textContent = 'v' + data.version + ' • ' + data.ip + ':' + data.port;
+function poll() {
+  httpReq('GET', '/api/status?t=' + (new Date().getTime()), null, function (st, txt) {
+    if (st !== 200) {
+      $('connDot').className = 'dot off';
+      $('connText').innerHTML = 'Sem conex&atilde;o com o PS5';
+      return;
+    }
+    var data;
+    try { data = JSON.parse(txt); } catch (e) { return; }
+    $('connDot').className = 'dot';
+    $('connText').textContent = 'v' + data.version + ' - ' + data.ip + ':' + data.port;
 
     currentPanelUrl = 'http://' + data.ip + ':' + data.port + '/';
     if (currentPanelUrl !== lastQrUrl) {
       lastQrUrl = currentPanelUrl;
-      document.getElementById('qrBox').innerHTML = QREnc.encode(currentPanelUrl);
-      document.getElementById('qrUrl').textContent = currentPanelUrl;
+      $('qrBox').innerHTML = QREnc.encode(currentPanelUrl);
+      $('qrUrl').textContent = currentPanelUrl;
     }
 
     if (!settingsLoaded && data.settings) {
       settingsLoaded = true;
-      document.getElementById('dlDir').value = data.settings.default_dir || '/data/downloads';
-      document.getElementById('setDir').value = data.settings.default_dir || '/data/downloads';
-      document.getElementById('setConnsInt').value = String(data.settings.default_conns_internal || 8);
-      document.getElementById('setConnsUsb').value = String(data.settings.default_conns_usb || 4);
-      document.getElementById('setInsecure').checked = !!data.settings.default_insecure;
-      document.getElementById('dlInsecure').checked = !!data.settings.default_insecure;
-      document.getElementById('setAutoResume').checked = !!data.settings.auto_resume_on_start;
-      document.getElementById('setNotify').value = data.settings.notify_toast ? 'true' : 'false';
+      var defd = data.settings.default_dir || '/data/downloads';
+      $('dlDir').value = defd;
+      $('debDir').value = defd;
+      $('setDir').value = defd;
+      $('setConnsInt').value = String(data.settings.default_conns_internal || 8);
+      $('setConnsUsb').value = String(data.settings.default_conns_usb || 4);
+      $('setInsecure').checked = !!data.settings.default_insecure;
+      $('dlInsecure').checked = !!data.settings.default_insecure;
+      $('setAutoResume').checked = !!data.settings.auto_resume_on_start;
+      $('setNotify').value = data.settings.notify_toast ? 'true' : 'false';
       updateModeHint();
     }
-
     renderStorage(data.storage || []);
     renderDownloads(data.downloads || []);
-  } catch (e) {
-    document.getElementById('connDot').classList.add('off');
-    document.getElementById('connText').textContent = 'Sem conexão com o PS5';
-  }
+  });
 }
 
 function renderStorage(list) {
-  const el = document.getElementById('storageGrid');
+  var el = $('storageGrid');
   if (!list.length) { el.innerHTML = ''; return; }
-  el.innerHTML = list.map(d => {
-    const used = Math.max(0, d.total - d.free);
-    const pct = d.total > 0 ? Math.min(100, Math.round((used / d.total) * 100)) : 0;
-    return `<div class="disk">
-      <div class="disk-top"><span>${esc(d.label)}</span><span>${fmtBytes(d.free)} livres</span></div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="disk-meta"><span>${pct}% usado</span><span>Total ${fmtBytes(d.total)}</span></div>
-    </div>`;
-  }).join('');
+  var h = '';
+  for (var i = 0; i < list.length; i++) {
+    var d = list[i];
+    var used = Math.max(0, d.total - d.free);
+    var pct = d.total > 0 ? Math.min(100, Math.round((used / d.total) * 100)) : 0;
+    h += '<div class="disk"><div class="disk-top"><span>' + esc(d.label) + '</span><span>' + fmtBytes(d.free) + ' livres</span></div>' +
+         '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+         '<div class="disk-meta"><span>' + pct + '% usado</span><span>Total ' + fmtBytes(d.total) + '</span></div></div>';
+  }
+  el.innerHTML = h;
 }
 
 function renderDownloads(list) {
-  const el = document.getElementById('dlList');
+  var el = $('dlList');
   if (!list.length) {
-    el.innerHTML = '<div class="card empty">Nenhum download na fila. Cole um link direto acima ou escaneie o QR Code no celular.</div>';
+    el.innerHTML = '<div class="card empty">Nenhum download na fila. Cole um link direto acima ou use a aba Debrid.</div>';
     return;
   }
-  el.innerHTML = list.slice().reverse().map(it => {
-    const pct = it.total_size > 0 ? Math.min(100, ((it.downloaded / it.total_size) * 100)) : 0;
-    const rem = it.total_size > 0 ? Math.max(0, it.total_size - it.downloaded) : 0;
-    const btns = [];
+  var h = '';
+  for (var i = list.length - 1; i >= 0; i--) {
+    var it = list[i];
+    var pct = it.total_size > 0 ? Math.min(100, ((it.downloaded / it.total_size) * 100)) : 0;
+    var rem = it.total_size > 0 ? Math.max(0, it.total_size - it.downloaded) : 0;
+    var btns = '';
     if (it.state === 'downloading' || it.state === 'probing' || it.state === 'queued') {
-      btns.push(`<button class="btn warn sm" onclick="act(${it.id},'pause')">Pausar</button>`);
+      btns += '<button class="btn warn sm" onclick="act(' + it.id + ',\'pause\')">Pausar</button>';
     }
     if (it.state === 'paused') {
-      btns.push(`<button class="btn sm" onclick="act(${it.id},'resume')">Retomar</button>`);
+      btns += '<button class="btn sm" onclick="act(' + it.id + ',\'resume\')">Retomar</button>';
     }
     if (it.state === 'error' || it.state === 'cancelled') {
-      btns.push(`<button class="btn sm" onclick="act(${it.id},'retry')">Tentar novamente</button>`);
+      btns += '<button class="btn sm" onclick="act(' + it.id + ',\'retry\')">Tentar novamente</button>';
     }
-    btns.push(`<button class="btn err sm" onclick="del(${it.id}, true)">Cancelar / Apagar</button>`);
+    btns += '<button class="btn err sm" onclick="del(' + it.id + ',1)">Cancelar / Apagar</button>';
     if (it.state === 'done') {
-      btns.push(`<button class="btn sec sm" onclick="del(${it.id}, false)">Remover da lista</button>`);
+      btns += '<button class="btn sec sm" onclick="del(' + it.id + ',0)">Remover da lista</button>';
     }
-    const connBadge = it.active_conns > 0 ? `<span class="badge b-conn">${it.active_conns} conn</span>` : '';
-
-    return `<div class="dl-item">
-      <div class="dl-head">
-        <div>
-          <div class="dl-name">${esc(it.name)}</div>
-          <div class="dl-sub">${esc(it.dir)}</div>
-        </div>
-        <div class="badges">
-          <span class="badge b-${it.state}">${STATE_LABEL[it.state] || it.state}</span>
-          ${it.is_usb ? '<span class="badge b-usb">USB/SSD</span>' : ''}
-          ${connBadge}
-        </div>
-      </div>
-      <div class="dl-stats">
-        <span>${fmtBytes(it.downloaded)} / ${fmtBytes(it.total_size)} (${pct.toFixed(1)}%)</span>
-        <span>${it.state === 'downloading' ? (fmtSpeed(it.speed_bps) + ' • ETA ' + fmtEta(rem, it.speed_bps)) : ''}</span>
-      </div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      ${it.error ? `<div class="dl-err">${esc(it.error)}</div>` : ''}
-      <div class="dl-btns">${btns.join('')}</div>
-    </div>`;
-  }).join('');
-}
-
-async function addDownload() {
-  const url = document.getElementById('dlUrl').value.trim();
-  if (!url) return alert('Cole uma URL válida (http:// ou https://).');
-  const payload = {
-    url,
-    dir: document.getElementById('dlDir').value.trim() || '/data/downloads',
-    name: document.getElementById('dlName').value.trim(),
-    referer: document.getElementById('dlRef').value.trim(),
-    conns: parseInt(document.getElementById('dlConns').value, 10) || 0,
-    insecure: document.getElementById('dlInsecure').checked
-  };
-  const r = await fetch('/api/downloads', {
-    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
-  });
-  const j = await r.json();
-  if (!r.ok) return alert(j.error || 'Erro ao adicionar.');
-  document.getElementById('dlUrl').value = '';
-  document.getElementById('dlName').value = '';
-  poll();
-}
-
-async function act(id, action) {
-  await fetch(`/api/downloads/${id}/${action}`, { method: 'POST' });
-  setTimeout(poll, 150);
-}
-async function del(id, rmFile) {
-  await fetch(`/api/downloads/${id}?delete_file=${rmFile ? 1 : 0}`, { method: 'DELETE' });
-  setTimeout(poll, 150);
-}
-
-async function loadFiles(override) {
-  const input = document.getElementById('browseDir');
-  if (override) input.value = override;
-  const dir = input.value.trim() || '/data';
-  const box = document.getElementById('fileList');
-  try {
-    const r = await fetch('/api/files?dir=' + encodeURIComponent(dir));
-    const j = await r.json();
-    if (!r.ok) { box.innerHTML = `<div class="empty">${esc(j.error || 'Erro')}</div>`; return; }
-    const entries = (j.entries || []).sort((a,b) => (b.is_dir - a.is_dir) || a.name.localeCompare(b.name));
-    if (!entries.length) { box.innerHTML = '<div class="empty">Pasta vazia.</div>'; return; }
-    box.innerHTML = entries.map(e => {
-      const full = (dir.endsWith('/') ? dir : dir + '/') + e.name;
-      return `<div class="file-row">
-        <span>${e.is_dir ? `<a onclick="loadFiles('${esc(full)}')">📁 ${esc(e.name)}</a>` : '📄 ' + esc(e.name)}</span>
-        <span class="sub">${e.is_dir ? 'Pasta' : fmtBytes(e.size)}</span>
-      </div>`;
-    }).join('');
-  } catch (e) {
-    box.innerHTML = '<div class="empty">Erro ao listar pasta.</div>';
+    var cb = it.active_conns > 0 ? '<span class="badge b-conn">' + it.active_conns + ' conn</span>' : '';
+    var stxt = (it.state === 'downloading') ? (fmtSpeed(it.speed_bps) + ' - ETA ' + fmtEta(rem, it.speed_bps)) : '';
+    h += '<div class="dl-item">' +
+         '<div class="dl-head"><div><div class="dl-name">' + esc(it.name) + '</div><div class="dl-sub">' + esc(it.dir) + '</div></div>' +
+         '<div class="badges"><span class="badge b-' + it.state + '">' + (STATE_LABEL[it.state] || it.state) + '</span>' +
+         (it.is_usb ? '<span class="badge b-usb">USB/SSD</span>' : '') + cb + '</div></div>' +
+         '<div class="dl-stats"><span>' + fmtBytes(it.downloaded) + ' / ' + fmtBytes(it.total_size) + ' (' + pct.toFixed(1) + '%)</span><span>' + stxt + '</span></div>' +
+         '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+         (it.error ? '<div class="dl-err">' + esc(it.error) + '</div>' : '') +
+         '<div class="dl-btns">' + btns + '</div></div>';
   }
+  el.innerHTML = h;
 }
+
+function addDownload() {
+  var url = $('dlUrl').value.replace(/^\s+|\s+$/g, '');
+  if (!url) { alert('Cole uma URL valida (http:// ou https://).'); return; }
+  var payload = {
+    url: url,
+    dir: $('dlDir').value || '/data/downloads',
+    name: $('dlName').value || '',
+    referer: $('dlRef').value || '',
+    conns: parseInt($('dlConns').value, 10) || 0,
+    insecure: $('dlInsecure').checked
+  };
+  httpReq('POST', '/api/downloads', payload, function (st, txt) {
+    if (st !== 200) {
+      var err = 'Erro ao adicionar.';
+      try { err = JSON.parse(txt).error || err; } catch (e) {}
+      alert(err);
+      return;
+    }
+    $('dlUrl').value = '';
+    $('dlName').value = '';
+    poll();
+  });
+}
+
+function act(id, action) {
+  httpReq('POST', '/api/downloads/' + id + '/' + action, {}, function () { setTimeout(poll, 200); });
+}
+function del(id, rm) {
+  httpReq('DELETE', '/api/downloads/' + id + '?delete_file=' + rm, null, function () { setTimeout(poll, 200); });
+}
+
+function setKeyPill(id, ok) {
+  var el = $(id);
+  if (!el) return;
+  el.innerHTML = ok ? 'salva' : 'n&atilde;o configurada';
+  el.className = ok ? 'status-pill' : 'status-pill off';
+}
+
+function loadDebridStatus() {
+  httpReq('GET', '/api/debrid', null, function (st, txt) {
+    if (st !== 200) return;
+    try {
+      var j = JSON.parse(txt);
+      if (j.active_provider) $('debProvider').value = j.active_provider;
+      setKeyPill('st-rd', j.has_realdebrid);
+      setKeyPill('st-tb', j.has_torbox);
+      setKeyPill('st-ad', j.has_alldebrid);
+      setKeyPill('st-pm', j.has_premiumize);
+    } catch (e) {}
+  });
+}
+
+function saveDebridKeys() {
+  var p = { active_provider: $('debProvider').value };
+  if ($('keyRd').value) p.realdebrid_key = $('keyRd').value;
+  if ($('keyTb').value) p.torbox_key = $('keyTb').value;
+  if ($('keyAd').value) p.alldebrid_key = $('keyAd').value;
+  if ($('keyPm').value) p.premiumize_key = $('keyPm').value;
+  httpReq('POST', '/api/debrid', p, function (st) {
+    if (st === 200) {
+      $('keyRd').value = ''; $('keyTb').value = ''; $('keyAd').value = ''; $('keyPm').value = '';
+      alert('Chaves Debrid salvas com sucesso!');
+      loadDebridStatus();
+    } else {
+      alert('Erro ao salvar chaves.');
+    }
+  });
+}
+
+function sendDebridDownload() {
+  var link = $('debLink').value.replace(/^\s+|\s+$/g, '');
+  if (!link) { alert('Cole um link para converter via Debrid.'); return; }
+  $('debMsg').textContent = 'Convertendo link via ' + $('debProvider').value + '...';
+  var payload = {
+    provider: $('debProvider').value,
+    link: link,
+    dir: $('debDir').value || '/data/downloads',
+    conns: parseInt($('debConns').value, 10) || 0
+  };
+  httpReq('POST', '/api/debrid/download', payload, function (st, txt) {
+    var j = {};
+    try { j = JSON.parse(txt); } catch (e) {}
+    if (st !== 200) {
+      $('debMsg').textContent = j.error || 'Falha ao liberar link.';
+      alert(j.error || 'Falha ao liberar link.');
+      return;
+    }
+    $('debLink').value = '';
+    $('debMsg').textContent = 'Link liberado e enviado para a fila!';
+    showTab('downloads');
+    poll();
+  });
+}
+
+function loadFiles(override) {
+  var input = $('browseDir');
+  if (override) input.value = override;
+  var dir = input.value || '/data';
+  var box = $('fileList');
+  httpReq('GET', '/api/files?dir=' + encodeURIComponent(dir), null, function (st, txt) {
+    if (st !== 200) { box.innerHTML = '<div class="empty">Erro ao listar pasta.</div>'; return; }
+    var j;
+    try { j = JSON.parse(txt); } catch (e) { box.innerHTML = '<div class="empty">Erro JSON.</div>'; return; }
+    var entries = j.entries || [];
+    entries.sort(function (a, b) {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    if (!entries.length) { box.innerHTML = '<div class="empty">Pasta vazia.</div>'; return; }
+    var h = '';
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      var full = (dir.charAt(dir.length - 1) === '/' ? dir : dir + '/') + e.name;
+      var safeFull = full.replace(/'/g, "\\'");
+      h += '<div class="file-row"><span>' +
+           (e.is_dir ? '<a onclick="loadFiles(\'' + safeFull + '\')">[DIR] ' + esc(e.name) + '</a>' : esc(e.name)) +
+           '</span><span class="sub">' + (e.is_dir ? 'Pasta' : fmtBytes(e.size)) + '</span></div>';
+    }
+    box.innerHTML = h;
+  });
+}
+
 function browseUp() {
-  const input = document.getElementById('browseDir');
-  let d = input.value.replace(/\/+$/, '');
-  const idx = d.lastIndexOf('/');
+  var input = $('browseDir');
+  var d = input.value.replace(/\/+$/, '');
+  var idx = d.lastIndexOf('/');
   input.value = idx > 0 ? d.slice(0, idx) : '/';
   loadFiles();
 }
-async function loadLogs() {
-  try {
-    const r = await fetch('/api/logs', { cache: 'no-store' });
-    const txt = await r.text();
-    const box = document.getElementById('logsBox');
-    box.textContent = txt || '(sem logs ainda)';
+
+function loadLogs() {
+  httpReq('GET', '/api/logs?t=' + (new Date().getTime()), null, function (st, txt) {
+    var box = $('logsBox');
+    box.textContent = (st === 200 && txt) ? txt : '(sem logs ainda)';
     box.scrollTop = box.scrollHeight;
-  } catch (e) {}
-}
-async function saveSettings() {
-  const payload = {
-    default_dir: document.getElementById('setDir').value.trim() || '/data/downloads',
-    default_conns_internal: parseInt(document.getElementById('setConnsInt').value, 10) || 8,
-    default_conns_usb: parseInt(document.getElementById('setConnsUsb').value, 10) || 4,
-    default_insecure: document.getElementById('setInsecure').checked,
-    auto_resume_on_start: document.getElementById('setAutoResume').checked,
-    notify_toast: document.getElementById('setNotify').value === 'true'
-  };
-  await fetch('/api/settings', {
-    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
   });
-  alert('Ajustes salvos!');
-  poll();
 }
-async function shutdownPayload() {
+
+function saveSettings() {
+  var payload = {
+    default_dir: $('setDir').value || '/data/downloads',
+    default_conns_internal: parseInt($('setConnsInt').value, 10) || 8,
+    default_conns_usb: parseInt($('setConnsUsb').value, 10) || 4,
+    default_insecure: $('setInsecure').checked,
+    auto_resume_on_start: $('setAutoResume').checked,
+    notify_toast: $('setNotify').value === 'true'
+  };
+  httpReq('POST', '/api/settings', payload, function () {
+    alert('Ajustes salvos!');
+    poll();
+  });
+}
+
+function shutdownPayload() {
   if (!confirm('Deseja encerrar o FlowDL no PS5?')) return;
-  await fetch('/api/shutdown', { method: 'POST' });
+  httpReq('POST', '/api/shutdown', {}, function () {});
 }
 
 poll();
-setInterval(poll, 1000);
+setInterval(poll, 1500);
 </script>
 </body>
 </html>

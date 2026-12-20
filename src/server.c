@@ -49,7 +49,14 @@ static void send_json(int fd, int status, const char *json) {
 static void handle_get_status(int fd) {
     size_t cap = 65536;
     char *buf = (char *)malloc(cap);
-    if (!buf) {
+    char *entry = (char *)malloc(8192);
+    char *u = (char *)malloc(MAX_URL_LEN * 2);
+    char *d = (char *)malloc(MAX_PATH_LEN * 2);
+    char *nm = (char *)malloc(MAX_NAME_LEN * 2);
+    char *err = (char *)malloc(MAX_ERR_LEN * 2);
+    char *dir_esc = (char *)malloc(MAX_PATH_LEN * 2);
+    if (!buf || !entry || !u || !d || !nm || !err || !dir_esc) {
+        free(buf); free(entry); free(u); free(d); free(nm); free(err); free(dir_esc);
         send_json(fd, 500, "{\"error\":\"oom\"}");
         return;
     }
@@ -62,8 +69,7 @@ static void handle_get_status(int fd) {
     bool has_usb1 = (get_disk_space("/mnt/usb1", &usb1_tot, &usb1_free) == 0);
 
     pthread_mutex_lock(&g_mutex);
-    char dir_esc[MAX_PATH_LEN * 2];
-    json_escape(dir_esc, sizeof(dir_esc), g_settings.default_dir);
+    json_escape(dir_esc, MAX_PATH_LEN * 2, g_settings.default_dir);
 
     size_t pos = 0;
     pos += (size_t)snprintf(buf + pos, cap - pos,
@@ -108,14 +114,12 @@ static void handle_get_status(int fd) {
     pos += (size_t)snprintf(buf + pos, cap - pos, "],\"downloads\":[");
     for (int i = 0; i < g_item_count; i++) {
         DownloadItem *it = &g_items[i];
-        char u[MAX_URL_LEN * 2], d[MAX_PATH_LEN * 2], nm[MAX_NAME_LEN * 2], err[MAX_ERR_LEN * 2];
-        json_escape(u, sizeof(u), it->url);
-        json_escape(d, sizeof(d), it->dir);
-        json_escape(nm, sizeof(nm), it->name);
-        json_escape(err, sizeof(err), it->error);
+        json_escape(u, MAX_URL_LEN * 2, it->url);
+        json_escape(d, MAX_PATH_LEN * 2, it->dir);
+        json_escape(nm, MAX_NAME_LEN * 2, it->name);
+        json_escape(err, MAX_ERR_LEN * 2, it->error);
 
-        char entry[8192];
-        int elen = snprintf(entry, sizeof(entry),
+        int elen = snprintf(entry, 8192,
             "%s{\"id\":%d,\"url\":\"%s\",\"dir\":\"%s\",\"name\":\"%s\","
             "\"error\":\"%s\",\"state\":\"%s\",\"is_usb\":%s,"
             "\"accept_ranges\":%s,\"conns\":%d,\"active_conns\":%d,"
@@ -141,7 +145,7 @@ static void handle_get_status(int fd) {
     pthread_mutex_unlock(&g_mutex);
 
     send_http_response(fd, 200, "OK", "application/json; charset=utf-8", buf, pos);
-    free(buf);
+    free(buf); free(entry); free(u); free(d); free(nm); free(err); free(dir_esc);
 }
 
 static void handle_get_logs(int fd) {
@@ -243,6 +247,81 @@ static void handle_post_download(int fd, const char *body) {
     send_json(fd, 200, resp);
 }
 
+static void handle_get_debrid(int fd) {
+    char buf[512];
+    pthread_mutex_lock(&g_mutex);
+    snprintf(buf, sizeof(buf),
+        "{\"active_provider\":\"%s\","
+        "\"has_torbox\":%s,"
+        "\"has_realdebrid\":%s,"
+        "\"has_alldebrid\":%s,"
+        "\"has_premiumize\":%s}",
+        g_debrid.active_provider,
+        g_debrid.torbox_key[0] ? "true" : "false",
+        g_debrid.realdebrid_key[0] ? "true" : "false",
+        g_debrid.alldebrid_key[0] ? "true" : "false",
+        g_debrid.premiumize_key[0] ? "true" : "false");
+    pthread_mutex_unlock(&g_mutex);
+    send_json(fd, 200, buf);
+}
+
+static void handle_post_debrid(int fd, const char *body) {
+    char val[256];
+    pthread_mutex_lock(&g_mutex);
+    if (json_get_string(body, "active_provider", val, sizeof(val)) == 0 && val[0]) {
+        strncpy(g_debrid.active_provider, val, sizeof(g_debrid.active_provider) - 1);
+    }
+    if (json_get_string(body, "torbox_key", val, sizeof(val)) == 0) {
+        strncpy(g_debrid.torbox_key, val, sizeof(g_debrid.torbox_key) - 1);
+    }
+    if (json_get_string(body, "realdebrid_key", val, sizeof(val)) == 0) {
+        strncpy(g_debrid.realdebrid_key, val, sizeof(g_debrid.realdebrid_key) - 1);
+    }
+    if (json_get_string(body, "alldebrid_key", val, sizeof(val)) == 0) {
+        strncpy(g_debrid.alldebrid_key, val, sizeof(g_debrid.alldebrid_key) - 1);
+    }
+    if (json_get_string(body, "premiumize_key", val, sizeof(val)) == 0) {
+        strncpy(g_debrid.premiumize_key, val, sizeof(g_debrid.premiumize_key) - 1);
+    }
+    debrid_save();
+    pthread_mutex_unlock(&g_mutex);
+    send_json(fd, 200, "{\"ok\":true}");
+}
+
+static void handle_post_debrid_download(int fd, const char *body) {
+    char provider[32] = "";
+    char link[MAX_URL_LEN] = "";
+    char dir[MAX_PATH_LEN] = "";
+    char out_url[MAX_URL_LEN] = "";
+    char out_name[MAX_NAME_LEN] = "";
+    char out_err[MAX_ERR_LEN] = "";
+
+    json_get_string(body, "provider", provider, sizeof(provider));
+    if (json_get_string(body, "link", link, sizeof(link)) != 0 || !link[0]) {
+        send_json(fd, 400, "{\"error\":\"Cole um link para converter via Debrid.\"}");
+        return;
+    }
+    json_get_string(body, "dir", dir, sizeof(dir));
+    int conns = json_get_int(body, "conns", 0);
+
+    if (debrid_unrestrict(provider, link, out_url, sizeof(out_url),
+                          out_name, sizeof(out_name), out_err, sizeof(out_err)) != 0) {
+        char eesc[MAX_ERR_LEN * 2], resp[1024];
+        json_escape(eesc, sizeof(eesc), out_err[0] ? out_err : "Falha no Debrid.");
+        snprintf(resp, sizeof(resp), "{\"error\":\"%s\"}", eesc);
+        send_json(fd, 400, resp);
+        return;
+    }
+    int id = engine_add_download(out_url, dir, out_name, "", conns, true);
+    if (id < 0) {
+        send_json(fd, 400, "{\"error\":\"Link convertido, mas falhou ao adicionar na fila.\"}");
+        return;
+    }
+    char resp[160];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"id\":%d}", id);
+    send_json(fd, 200, resp);
+}
+
 static void handle_post_settings(int fd, const char *body) {
     pthread_mutex_lock(&g_mutex);
     char dir[MAX_PATH_LEN];
@@ -325,6 +404,12 @@ static void *handle_client(void *arg) {
         handle_get_logs(fd);
     } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/files") == 0) {
         handle_get_files(fd, query);
+    } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/debrid") == 0) {
+        handle_get_debrid(fd);
+    } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/debrid") == 0) {
+        handle_post_debrid(fd, body);
+    } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/debrid/download") == 0) {
+        handle_post_debrid_download(fd, body);
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/downloads") == 0) {
         handle_post_download(fd, body);
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/settings") == 0) {
@@ -405,6 +490,7 @@ void *http_server_thread(void *arg) {
         pthread_t th;
         pthread_attr_t attr;
         pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 512 * 1024);
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
         if (pthread_create(&th, &attr, handle_client, (void *)(intptr_t)cfd) != 0) {
             close(cfd);

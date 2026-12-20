@@ -6,12 +6,13 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.1.2"
+#define FLOWDL_VERSION      "1.0.1"
 #define FLOWDL_PORT         8135
 #define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"
 #define FLOWDL_QUEUE_FILE   "/data/flowdl/queue.json"
 #define FLOWDL_SETTINGS_FILE "/data/flowdl/settings.json"
+#define FLOWDL_DEBRID_FILE  "/data/flowdl/debrid.json"
 #define FLOWDL_LOG_FILE     "/data/flowdl/flowdl.log"
 #define FLOWDL_PID_FILE     "/data/flowdl/flowdl.pid"
 
@@ -133,5 +134,27 @@ void   *http_server_thread(void *arg);
 
 /* launcher.c */
 int     launcher_install_tile(void);
+
+/* debrid.c */
+typedef struct {
+    char torbox_key[256];
+    char realdebrid_key[256];
+    char alldebrid_key[256];
+    char premiumize_key[256];
+    char active_provider[32];
+} DebridConfig;
+
+extern DebridConfig g_debrid;
+void    debrid_load(void);
+void    debrid_save(void);
+int     debrid_unrestrict(const char *provider, const char *link,
+                          char *out_url, size_t out_url_sz,
+                          char *out_name, size_t out_name_sz,
+                          char *out_err, size_t out_err_sz);
+int     engine_http_get_text(const char *url, const char *auth_bearer,
+                             char *out_buf, size_t out_sz, int *out_status);
+int     engine_http_post_form(const char *url, const char *auth_bearer,
+                              const char *content_type, const char *body,
+                              char *out_buf, size_t out_sz, int *out_status);
 
 #endif
