@@ -217,14 +217,7 @@
         <div class="col">
           <label for="dlDir">Pasta de destino (SSD interno ou externo)</label>
           <input id="dlDir" type="text" value="/data/downloads" oninput="updateModeHint()">
-          <div class="chips">
-            <span class="chip" onclick="setDir('/data/downloads')">/data/downloads</span>
-            <span class="chip" onclick="setDir('/data/homebrew')">/data/homebrew</span>
-            <span class="chip" onclick="setDir('/mnt/usb0')">/mnt/usb0</span>
-            <span class="chip" onclick="setDir('/mnt/usb1')">/mnt/usb1</span>
-            <span class="chip" onclick="setDir('/mnt/usb1/homebrew')">/mnt/usb1/homebrew</span>
-            <span class="chip" onclick="setDir('/mnt/ext0')">/mnt/ext0</span>
-          </div>
+          <div class="chips" id="chips-dlDir"></div>
         </div>
         <div class="col">
           <label for="dlName">Nome do arquivo (opcional)</label>
@@ -287,14 +280,7 @@
         <div class="col">
           <label for="debDir">Pasta de destino</label>
           <input id="debDir" type="text" value="/data/downloads">
-          <div class="chips">
-            <span class="chip" onclick="setFieldDir('debDir','/data/downloads')">/data/downloads</span>
-            <span class="chip" onclick="setFieldDir('debDir','/data/homebrew')">/data/homebrew</span>
-            <span class="chip" onclick="setFieldDir('debDir','/mnt/usb0')">/mnt/usb0</span>
-            <span class="chip" onclick="setFieldDir('debDir','/mnt/usb1')">/mnt/usb1</span>
-            <span class="chip" onclick="setFieldDir('debDir','/mnt/usb1/homebrew')">/mnt/usb1/homebrew</span>
-            <span class="chip" onclick="setFieldDir('debDir','/mnt/ext0')">/mnt/ext0</span>
-          </div>
+          <div class="chips" id="chips-debDir"></div>
         </div>
         <div class="col" style="max-width:190px;">
           <label for="debConns">Conex&otilde;es</label>
@@ -372,14 +358,7 @@
         <div class="col">
           <label for="setDir">Pasta padr&atilde;o</label>
           <input id="setDir" type="text" value="/data/downloads">
-          <div class="chips">
-            <span class="chip" onclick="setFieldDir('setDir','/data/downloads')">/data/downloads</span>
-            <span class="chip" onclick="setFieldDir('setDir','/data/homebrew')">/data/homebrew</span>
-            <span class="chip" onclick="setFieldDir('setDir','/mnt/usb0')">/mnt/usb0</span>
-            <span class="chip" onclick="setFieldDir('setDir','/mnt/usb1')">/mnt/usb1</span>
-            <span class="chip" onclick="setFieldDir('setDir','/mnt/usb1/homebrew')">/mnt/usb1/homebrew</span>
-            <span class="chip" onclick="setFieldDir('setDir','/mnt/ext0')">/mnt/ext0</span>
-          </div>
+          <div class="chips" id="chips-setDir"></div>
         </div>
         <div class="col">
           <label for="setNotify">Notifica&ccedil;&otilde;es no PS5</label>
@@ -681,11 +660,37 @@ function renderStorage(list) {
     var d = list[i];
     var used = Math.max(0, d.total - d.free);
     var pct = d.total > 0 ? Math.min(100, Math.round((used / d.total) * 100)) : 0;
-    h += '<div class="disk"><div class="disk-top"><span>' + esc(d.label) + '</span><span>' + fmtBytes(d.free) + ' livres</span></div>' +
+    var lbl = d.usb ? (d.total > 100 * 1024 * 1024 * 1024 ? 'SSD Externo (' + d.path + ')' : 'USB Pequeno (' + d.path + ')') : d.label;
+    h += '<div class="disk"><div class="disk-top"><span>' + esc(lbl) + '</span><span>' + fmtBytes(d.free) + ' livres</span></div>' +
          '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
          '<div class="disk-meta"><span>' + pct + '% usado</span><span>Total ' + fmtBytes(d.total) + '</span></div></div>';
   }
   el.innerHTML = h;
+  renderDynamicChips(list);
+}
+
+function renderDynamicChips(list) {
+  var sorted = list.slice().sort(function (a, b) { return b.free - a.free; });
+  var targets = ['dlDir', 'debDir', 'setDir'];
+  for (var t = 0; t < targets.length; t++) {
+    var tid = targets[t];
+    var box = $('chips-' + tid);
+    if (!box) continue;
+    var ch = '';
+    for (var i = 0; i < sorted.length; i++) {
+      var d = sorted[i];
+      if (d.free < 50 * 1024 * 1024) continue;
+      var p1 = d.path + (d.usb ? '/homebrew' : '/downloads');
+      var tag = fmtBytes(d.free) + ' livre';
+      ch += '<span class="chip" onclick="setFieldDir(\'' + tid + '\',\'' + p1 + '\')">' + esc(p1) + ' (' + tag + ')</span>';
+      if (d.usb) {
+        ch += '<span class="chip" onclick="setFieldDir(\'' + tid + '\',\'' + d.path + '\')">' + esc(d.path) + ' (' + tag + ')</span>';
+      } else {
+        ch += '<span class="chip" onclick="setFieldDir(\'' + tid + '\',\'/data/homebrew\')">/data/homebrew (' + tag + ')</span>';
+      }
+    }
+    box.innerHTML = ch;
+  }
 }
 
 function renderDownloads(list) {
