@@ -2,6 +2,9 @@
 
 Todas as mudanças relevantes do **FlowDL** são documentadas aqui.
 
+## [v1.1.1] - 2026-12-19
+- Correção crítica: migração de `libSceHttp.sprx` para **`libSceHttp2.sprx`** (mesma pilha usada pelo SaveHarbor), resolvendo o abort no carregamento antes de `main()` no PS5.
+
 ## [v1.1.0] - 2026-12-19
 - Atalho nativo na aba Mídia do PS5 (`FLWD00001`) com ícone próprio `256×256` RGBA.
 - QR Code offline em SVG para abrir o painel no celular + botão **Copiar link**.

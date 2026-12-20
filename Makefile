@@ -5,13 +5,13 @@ export LLVM_CONFIG
 
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
-VERSION := 1.1.0
+VERSION := 1.1.1
 ELF := FlowDL_v$(VERSION).elf
 SHA := $(ELF).sha256
 
 SRCS := src/main.c src/util.c src/engine.c src/server.c src/launcher.c
 CFLAGS := -O2 -Wall -Wextra -Isrc -D_GNU_SOURCE
-LDFLAGS := -lSceNet -lSceSsl -lSceHttp -lSceNotification -lSceAppInstUtil -lpthread
+LDFLAGS := -lSceNet -lSceSsl -lSceHttp2 -lSceNotification -lSceAppInstUtil -lpthread
 
 .PHONY: all clean ui icon
 
