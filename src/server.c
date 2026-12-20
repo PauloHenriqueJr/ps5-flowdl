@@ -261,7 +261,7 @@ static void handle_post_download(int fd, const char *body) {
                               out_name, sizeof(out_name), out_err, sizeof(out_err)) != 0) {
             char eesc[MAX_ERR_LEN * 2], resp[1024];
             json_escape(eesc, sizeof(eesc), out_err[0] ? out_err : "Falha ao liberar link via Debrid.");
-            snprintf(resp, sizeof(resp), "{\"error\":\"%s\"}", eesc);
+            snprintf(resp, sizeof(resp), "{\"error\":\"%s\",\"code\":\"debrid_failed\"}", eesc);
             send_json(fd, 400, resp);
             return;
         }
@@ -344,7 +344,7 @@ static void handle_post_debrid_download(int fd, const char *body) {
                           out_name, sizeof(out_name), out_err, sizeof(out_err)) != 0) {
         char eesc[MAX_ERR_LEN * 2], resp[1024];
         json_escape(eesc, sizeof(eesc), out_err[0] ? out_err : "Falha no Debrid.");
-        snprintf(resp, sizeof(resp), "{\"error\":\"%s\"}", eesc);
+        snprintf(resp, sizeof(resp), "{\"error\":\"%s\",\"code\":\"debrid_failed\"}", eesc);
         send_json(fd, 400, resp);
         return;
     }

@@ -198,6 +198,35 @@
   .toast.ok { border-left-color: #22c55e; }
   .toast.err { border-left-color: #ef4444; background: rgba(38, 16, 22, .96); border-color: rgba(239,68,68,.38); }
   .toast.warn { border-left-color: #f59e0b; background: rgba(38, 28, 14, .96); border-color: rgba(245,158,11,.38); }
+  .disk.best { border-color: rgba(56, 189, 248, .42); box-shadow: 0 0 0 1px rgba(56,189,248,.12) inset; }
+  .warn-box {
+    margin-top: 8px; padding: 9px 12px; border-radius: 10px; font-size: 12px;
+    background: rgba(245,158,11,.13); border: 1px solid rgba(245,158,11,.35); color: #fde68a;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .err-banner {
+    margin-top: 12px; padding: 12px 14px; border-radius: 12px; font-size: 13px;
+    background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.36); color: #fecaca;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  @media (max-width: 720px) {
+    .wrap { padding: 16px 14px 64px; }
+    h1 { font-size: 20px; }
+    .hero-grid { flex-direction: column; }
+    .storage-grid { flex-direction: column; min-width: 0; }
+    .disk { min-width: 0; }
+    .qr-card { width: 100%; flex-direction: row; text-align: left; justify-content: flex-start; gap: 14px; padding: 12px 14px; }
+    .qr-box { width: 84px; height: 84px; margin: 0; flex-shrink: 0; padding: 5px; }
+    .qr-meta { flex: 1; min-width: 0; }
+    nav.tabs { display: flex; width: 100%; overflow-x: auto; flex-wrap: nowrap; border-radius: 14px; }
+    nav.tabs button { flex: 1; white-space: nowrap; padding: 9px 12px; font-size: 12px; }
+    .card { padding: 15px; border-radius: 14px; }
+    .col { min-width: 100%; max-width: none !important; }
+    .actions-row { flex-direction: column; align-items: stretch; }
+    .actions-row .btn { width: 100%; text-align: center; }
+    #toastBox { top: 12px; left: 12px; right: 12px; max-width: none; }
+    .dl-btns .btn { flex: 1; text-align: center; }
+  }
 </style>
 </head>
 <body>
@@ -224,8 +253,10 @@
     <div class="storage-grid" id="storageGrid"></div>
     <div class="qr-card">
       <div class="qr-box" id="qrBox"></div>
-      <div class="qr-title">Abrir no celular</div>
-      <div class="qr-url" id="qrUrl">Escaneie com a c&acirc;mera</div>
+      <div class="qr-meta">
+        <div class="qr-title">Abrir no celular</div>
+        <div class="qr-url" id="qrUrl">Escaneie com a c&acirc;mera</div>
+      </div>
     </div>
   </div>
 
@@ -256,6 +287,7 @@
           <label for="dlDir">Pasta de destino (SSD interno ou externo)</label>
           <input id="dlDir" type="text" value="/data/downloads" oninput="updateModeHint()">
           <div class="chips" id="chips-dlDir"></div>
+          <div id="lowSpaceWarn" class="warn-box hide"></div>
         </div>
         <div class="col">
           <label for="dlName">Nome do arquivo (opcional)</label>
@@ -294,8 +326,9 @@
 
       <div class="actions-row">
         <span class="sub" id="modeHint">Escrita em blocos de 1 MB serializados para SSD interno e USB/exFAT.</span>
-        <button class="btn" onclick="addDownload()">Adicionar &agrave; fila</button>
+        <button class="btn" onclick="addDownload(false)">Adicionar &agrave; fila</button>
       </div>
+      <div id="debridFallback" class="err-banner hide"></div>
     </div>
 
     <div id="dlList"></div>
@@ -336,6 +369,7 @@
         <span class="sub" id="debMsg">As chaves ficam salvas localmente em /data/flowdl/debrid.json no PS5.</span>
         <button class="btn" onclick="sendDebridDownload()">Liberar e baixar</button>
       </div>
+      <div id="debFallback" class="err-banner hide"></div>
     </div>
 
     <div class="card">
@@ -370,12 +404,11 @@
   <section id="tab-files" class="hide">
     <div class="card">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
-        <input id="browseDir" type="text" value="/data" style="flex:1;min-width:200px;">
+        <input id="browseDir" type="text" value="/data" style="flex:1;min-width:180px;">
         <button class="btn sec sm" onclick="loadFiles()">Abrir</button>
         <button class="btn sec sm" onclick="browseUp()">Subir</button>
-        <button class="btn sec sm" onclick="loadFiles('/mnt/usb1')">USB1</button>
-        <button class="btn sec sm" onclick="loadFiles('/mnt/usb0')">USB0</button>
       </div>
+      <div class="chips" id="chips-files" style="margin-bottom:12px;"></div>
       <div id="fileList"><div class="empty">Carregando...</div></div>
     </div>
   </section>
@@ -577,6 +610,7 @@ var STATE_LABEL = {
 var settingsLoaded = false;
 var currentPanelUrl = '';
 var lastQrUrl = '';
+var lastStorage = [];
 
 function $(id) { return document.getElementById(id); }
 
@@ -641,6 +675,29 @@ function updateModeHint() {
   $('modeHint').innerHTML = isUsb
     ? 'SSD/HD externo detectado: aceita at&eacute; 64 conex&otilde;es com grava&ccedil;&atilde;o em blocos de 1 MB.'
     : 'SSD interno (/data): multi-conex&atilde;o at&eacute; 64 conex&otilde;es com pausa/cancelamento instant&acirc;neo.';
+  checkLowSpaceWarning();
+}
+function checkLowSpaceWarning() {
+  var box = $('lowSpaceWarn');
+  if (!box || !lastStorage || !lastStorage.length) { if (box) box.className = 'warn-box hide'; return; }
+  var d = $('dlDir').value || '';
+  var cur = null, best = null;
+  for (var i = 0; i < lastStorage.length; i++) {
+    var st = lastStorage[i];
+    if (!best || st.free > best.free) best = st;
+    if (d === st.path || d.indexOf(st.path + '/') === 0) {
+      if (!cur || st.path.length > cur.path.length) cur = st;
+    }
+  }
+  if (cur && cur.free < 1024 * 1024 * 1024 && best && best.free > 5 * 1024 * 1024 * 1024 && best.path !== cur.path) {
+    var target = best.path + (best.usb ? '/homebrew' : '/downloads');
+    box.innerHTML = '<span>Aten&ccedil;&atilde;o: <b>' + esc(cur.path) + '</b> s&oacute; tem <b>' + fmtBytes(cur.free) +
+                    '</b> livres. O PS5 pode ter trocado o n&uacute;mero do USB ao reiniciar.</span>' +
+                    '<button class="btn warn sm" onclick="setFieldDir(\'dlDir\',\'' + target + '\')">Usar ' + esc(target) + ' (' + fmtBytes(best.free) + ')</button>';
+    box.className = 'warn-box';
+  } else {
+    box.className = 'warn-box hide';
+  }
 }
 function copyPanelUrl() {
   if (!currentPanelUrl) return;
@@ -703,6 +760,7 @@ function poll() {
 
 function renderStorage(list) {
   var el = $('storageGrid');
+  lastStorage = list || [];
   if (!list.length) { el.innerHTML = ''; return; }
   var sorted = list.slice().sort(function (a, b) { return b.free - a.free; });
   var h = '';
@@ -713,7 +771,7 @@ function renderStorage(list) {
     var tag = d.usb ? (d.total > 100 * 1024 * 1024 * 1024 ? 'EXT SSD' : 'USB') : 'INTERNO';
     var tagCls = d.usb ? (d.total > 100 * 1024 * 1024 * 1024 ? 'disk-tag ssd' : 'disk-tag tiny') : 'disk-tag';
     var title = d.usb ? (d.total > 100 * 1024 * 1024 * 1024 ? 'SSD Externo' : 'USB / Boot') : 'Armazenamento Interno';
-    h += '<div class="disk">' +
+    h += '<div class="disk' + (i === 0 ? ' best' : '') + '">' +
          '<div class="disk-head"><span class="' + tagCls + '">' + tag + '</span><span class="disk-pct">' + pct + '% usado</span></div>' +
          '<div class="disk-title">' + esc(title) + ' &bull; ' + esc(d.path) + '</div>' +
          '<div class="disk-free">' + fmtBytes(d.free) + '<span>livres</span></div>' +
@@ -723,6 +781,7 @@ function renderStorage(list) {
   }
   el.innerHTML = h;
   renderDynamicChips(sorted);
+  checkLowSpaceWarning();
 }
 
 function renderDynamicChips(list) {
@@ -746,6 +805,16 @@ function renderDynamicChips(list) {
       }
     }
     box.innerHTML = ch;
+  }
+  var fbox = $('chips-files');
+  if (fbox) {
+    var fh = '';
+    for (var k = 0; k < sorted.length; k++) {
+      var fd = sorted[k];
+      var flbl = fd.usb ? (fd.total > 100 * 1024 * 1024 * 1024 ? 'SSD Externo' : 'USB') : 'Interno';
+      fh += '<span class="chip" onclick="loadFiles(\'' + fd.path + '\')">' + flbl + ': ' + esc(fd.path) + ' (' + fmtBytes(fd.free) + ')</span>';
+    }
+    fbox.innerHTML = fh;
   }
 }
 
@@ -793,9 +862,11 @@ function renderDownloads(list) {
   el.innerHTML = h;
 }
 
-function addDownload() {
+function addDownload(forceDirect) {
   var url = $('dlUrl').value.replace(/^\s+|\s+$/g, '');
   if (!url) { showToast('Cole uma URL valida (http:// ou https://).', 'warn'); return; }
+  var fb = $('debridFallback');
+  if (fb) fb.className = 'err-banner hide';
   var payload = {
     url: url,
     dir: $('dlDir').value || '/data/downloads',
@@ -803,18 +874,26 @@ function addDownload() {
     referer: $('dlRef').value || '',
     conns: parseInt($('dlConns').value, 10) || 0,
     insecure: $('dlInsecure').checked,
-    use_debrid: $('dlUseDebrid').checked,
+    use_debrid: forceDirect ? false : $('dlUseDebrid').checked,
     debrid_provider: $('debProvider').value
   };
   httpReq('POST', '/api/downloads', payload, function (st, txt) {
     if (st !== 200) {
-      var err = 'Erro ao adicionar.';
-      try { err = JSON.parse(txt).error || err; } catch (e) {}
+      var j = {};
+      try { j = JSON.parse(txt); } catch (e) {}
+      var err = j.error || 'Erro ao adicionar.';
       showToast(err, 'err');
+      if (j.code === 'debrid_failed' && fb) {
+        fb.innerHTML = '<span>' + esc(err) + '</span>' +
+                       '<button class="btn sm" onclick="addDownload(true)">Baixar sem Debrid</button>';
+        fb.className = 'err-banner';
+      }
       return;
     }
     $('dlUrl').value = '';
     $('dlName').value = '';
+    if (forceDirect) $('dlUseDebrid').checked = false;
+    showToast('Download adicionado \u00e0 fila!', 'ok');
     poll();
   });
 }
@@ -830,7 +909,7 @@ function openInBrowser(url) {
     if (st !== 200) {
       var err = 'Erro ao abrir navegador do PS5.';
       try { err = JSON.parse(txt).error || err; } catch (e) {}
-      alert(err);
+      showToast(err, 'err');
     }
   });
 }
@@ -889,9 +968,24 @@ function saveDebridKeys() {
   });
 }
 
+function fallbackDebridToDirect() {
+  var link = $('debLink').value.replace(/^\s+|\s+$/g, '');
+  if (!link) return;
+  $('dlUrl').value = link;
+  $('dlDir').value = $('debDir').value || '/data/downloads';
+  $('dlConns').value = $('debConns').value || '0';
+  $('dlUseDebrid').checked = false;
+  var dfb = $('debFallback');
+  if (dfb) dfb.className = 'err-banner hide';
+  showTab('downloads');
+  addDownload(true);
+}
+
 function sendDebridDownload() {
   var link = $('debLink').value.replace(/^\s+|\s+$/g, '');
-  if (!link) { alert('Cole um link para converter via Debrid.'); return; }
+  if (!link) { showToast('Cole um link para converter via Debrid.', 'warn'); return; }
+  var dfb = $('debFallback');
+  if (dfb) dfb.className = 'err-banner hide';
   $('debMsg').textContent = 'Convertendo link via ' + $('debProvider').value + '...';
   var payload = {
     provider: $('debProvider').value,
@@ -903,12 +997,19 @@ function sendDebridDownload() {
     var j = {};
     try { j = JSON.parse(txt); } catch (e) {}
     if (st !== 200) {
-      $('debMsg').textContent = j.error || 'Falha ao liberar link.';
-      alert(j.error || 'Falha ao liberar link.');
+      var err = j.error || 'Falha ao liberar link.';
+      $('debMsg').textContent = err;
+      showToast(err, 'err');
+      if (dfb) {
+        dfb.innerHTML = '<span>' + esc(err) + '</span>' +
+                        '<button class="btn sm" onclick="fallbackDebridToDirect()">Baixar sem Debrid</button>';
+        dfb.className = 'err-banner';
+      }
       return;
     }
     $('debLink').value = '';
     $('debMsg').textContent = 'Link liberado e enviado para a fila!';
+    showToast('Link liberado via Debrid e enviado para a fila!', 'ok');
     showTab('downloads');
     poll();
   });

@@ -1,115 +1,509 @@
 #include "common.h"
+#include "certs_pem.h"
 
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <ctype.h>
-#include <errno.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <sys/stat.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
-/* Sony libSceNet / libSceSsl / libSceHttp prototypes */
+/* ============================================================================
+ * Proven PS5 FW 13.60 libSceHttp engine (same stack as PS5-Download-Manager)
+ * - Uses libSceHttp (HTTP/1.1) — NOT libSceHttp2
+ * - Loads embedded Mozilla root CAs via sceHttpsLoadCert
+ * - NEVER calls sceHttpsDisableOption (hangs/crashes FW 13.60!)
+ * - Uses sceHttpsSetSslCallback(accept_any) only when insecure=1
+ * - Raises SO_RCVBUF from 64 KB to 512 KB on connected TCP sockets
+ * - Serializes request creation/deletion with a mutex for up to 64 workers
+ * - Writes to disk in 1 MB mutex-serialized bursts (safe for USB/exFAT & SSD)
+ * ============================================================================ */
+
 int sceNetInit(void);
 int sceNetPoolCreate(const char *name, int size, int flags);
-int sceNetPoolDestroy(int memid);
+int sceSslInit(size_t pool_size);
+int sceHttpInit(int net_pool, int ssl_ctx, size_t pool_size);
+int sceHttpCreateTemplate(int http_ctx, const char *user_agent, int http_ver, int auto_proxy);
+int sceHttpDeleteTemplate(int tmpl);
+int sceHttpCreateConnectionWithURL(int tmpl, const char *url, int keepalive);
+int sceHttpDeleteConnection(int conn);
+int sceHttpCreateRequestWithURL2(int conn, const char *method, const char *url, uint64_t content_length);
+int sceHttpDeleteRequest(int req);
+int sceHttpAbortRequest(int req);
+int sceHttpAddRequestHeader(int id, const char *name, const char *value, uint32_t mode);
+int sceHttpSendRequest(int req, const void *data, size_t size);
+int sceHttpGetStatusCode(int req, int *status);
+int sceHttpGetAllResponseHeaders(int req, char **headers, size_t *size);
+int sceHttpReadData(int req, void *data, size_t size);
+int sceHttpSetAutoRedirect(int id, int enable);
+int sceHttpSetConnectTimeOut(int id, uint32_t usec);
+int sceHttpSetRecvTimeOut(int id, uint32_t usec);
+int sceHttpSetSendTimeOut(int id, uint32_t usec);
+int sceHttpSetResolveTimeOut(int id, uint32_t usec);
+int sceHttpSetResponseHeaderMaxSize(int id, size_t size);
 
-int sceSslInit(size_t poolSize);
-int sceSslTerm(int libsslCtxId);
+typedef int (*https_cb_t)(int ssl_ctx, unsigned int verify_err, void *const certs[], int cert_num, void *arg);
+int sceHttpsSetSslCallback(int id, https_cb_t cb, void *arg);
 
-int sceHttp2Init(int libnetMemId, int libsslCtxId, size_t poolSize, int maxConns);
-int sceHttp2Term(int libhttpCtxId);
-int sceHttp2CreateTemplate(int libhttpCtxId, const char *userAgent, int httpVer, int autoProxyConf);
-int sceHttp2DeleteTemplate(int tmplId);
-int sceHttp2SetConnectTimeOut(int id, unsigned int usec);
-int sceHttp2SetRecvTimeOut(int id, unsigned int usec);
-int sceHttp2SetSendTimeOut(int id, unsigned int usec);
-int sceHttp2SetResolveTimeOut(int id, unsigned int usec);
-int sceHttp2SetAutoRedirect(int id, int isEnable);
-int sceHttp2CreateRequestWithURL(int tmplId, const char *method, const char *url, uint64_t contentLength);
-int sceHttp2DeleteRequest(int reqId);
-int sceHttp2AddRequestHeader(int id, const char *name, const char *value, uint32_t mode);
-int sceHttp2SendRequest(int reqId, const void *postData, size_t size);
-int sceHttp2AbortRequest(int reqId);
-int sceHttp2GetStatusCode(int reqId, int *statusCode);
-int sceHttp2GetResponseContentLength(int reqId, int *result, uint64_t *contentLength);
-int sceHttp2GetAllResponseHeaders(int reqId, char **header, size_t *headerSize);
-int sceHttp2ReadData(int reqId, void *data, size_t size);
+typedef struct {
+    const char *ptr;
+    size_t size;
+} ssl_data_t;
 
-typedef int (*SceHttpsCallback)(int libsslCtxId, unsigned int verifyErr, void *const sslCert[], int certNum, void *userArg);
-int sceHttp2SetSslCallback(int id, SceHttpsCallback cb, void *userArg);
-int sceHttp2SslDisableOption(int id, unsigned int sslFlags);
+int sceHttpsLoadCert(int http_ctx, int ca_num, const ssl_data_t **ca_list,
+                     const ssl_data_t *cert, const ssl_data_t *key);
 
-#define SCE_HTTP2_HEADER_OVERWRITE      0
-#define SCE_HTTP2_CONTENTLEN_EXIST      0
-#define SCE_HTTP2_SSL_SERVER_VERIFY     0x01
-#define SCE_HTTP2_SSL_CN_CHECK          0x04
-#define SCE_HTTP2_SSL_NOT_AFTER_CHECK   0x08
-#define SCE_HTTP2_SSL_NOT_BEFORE_CHECK  0x10
+#define HTTP_VER_1_1      2
+#define HEADER_OVERWRITE  0
+#define HDR_MAX           (64 * 1024)
+#define NET_POOL_SIZE     (256 * 1024)
+#define SSL_POOL_SIZE     (16 * 1024 * 1024)
+#define HTTP_POOL_SIZE    (8 * 1024 * 1024)
+#define RCVBUF_WANT       (512 * 1024)
+#define WRITE_BUF_SIZE    (1024 * 1024)  /* 1 MB contiguous write burst */
+#define MIN_MULTI_BYTES   (4 * 1024 * 1024)
+#define MAX_HOPS          10
+#define FLOWDL_UA         "PS5-Download-Manager FlowDL/1.0"
 
-#define FLOWDL_USER_AGENT "Mozilla/5.0 (PlayStation; PlayStation 5/13.60) FlowDL/1.1.1"
-
-    /* Serialize request creation/deletion in libSceHttp2 to avoid kernel race panics */
-    static pthread_mutex_t g_http2_alloc_mtx = PTHREAD_MUTEX_INITIALIZER;
-static int g_net_mem_id  = -1;
-static int g_ssl_ctx_id  = -1;
+static int g_net_mem_id = -1;
+static int g_ssl_ctx_id = -1;
 static int g_http_ctx_id = -1;
+static int g_rcvbuf_logs = 0;
+static pthread_mutex_t g_http_alloc_mtx = PTHREAD_MUTEX_INITIALIZER;
 
-static int ssl_verify_allow_all(int libsslCtxId, unsigned int verifyErr,
-                                void *const sslCert[], int certNum, void *userArg) {
-    (void)libsslCtxId;
-    (void)verifyErr;
-    (void)sslCert;
-    (void)certNum;
-    (void)userArg;
+typedef struct {
+    int tmpl;
+    int conn;
+    int req;
+    int status;
+    char *hdrs;
+    size_t hdr_len;
+} HttpHandle;
+
+static int ssl_accept_any(int ssl_ctx, unsigned int verify_err,
+                          void *const certs[], int cert_num, void *arg) {
+    (void)ssl_ctx;
+    (void)verify_err;
+    (void)certs;
+    (void)cert_num;
+    (void)arg;
+    return 0;
+}
+
+static void raise_rcvbuf(void) {
+    int found = 0, raised = 0, before = 0, after = 0;
+    for (int fd = 3; fd < 1024; fd++) {
+        int type = 0, cur = 0;
+        socklen_t len = sizeof(type);
+        struct sockaddr_storage peer;
+        socklen_t plen = sizeof(peer);
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) != 0 || type != SOCK_STREAM) continue;
+        if (getpeername(fd, (struct sockaddr *)&peer, &plen) != 0) continue;
+        found++;
+        len = sizeof(cur);
+        if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &cur, &len) != 0 || cur >= RCVBUF_WANT) continue;
+        int want = RCVBUF_WANT;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &want, sizeof(want));
+        int now = 0;
+        len = sizeof(now);
+        getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len);
+        if (now > cur) raised++;
+        before = cur;
+        after = now;
+    }
+    if (g_rcvbuf_logs < 4) {
+        g_rcvbuf_logs++;
+        log_msg("http", "rcvbuf: %d socket(s), %d raised (%d KB -> %d KB)",
+                found, raised, before / 1024, after / 1024);
+    }
+}
+
+static int load_mozilla_roots(void) {
+    static const char begin_m[] = "-----BEGIN CERTIFICATE-----";
+    static const char end_m[]   = "-----END CERTIFICATE-----";
+    const char *p = FLOWDL_CERTS_PEM;
+    int count = 0;
+    for (const char *q = p; (q = strstr(q, begin_m)) != NULL; q++) count++;
+    if (count <= 0) return 0;
+
+    ssl_data_t *items = (ssl_data_t *)calloc((size_t)count, sizeof(ssl_data_t));
+    const ssl_data_t **ptrs = (const ssl_data_t **)calloc((size_t)count, sizeof(const ssl_data_t *));
+    char *pool = (char *)malloc(FLOWDL_CERTS_PEM_LEN + (size_t)count + 2);
+    if (!items || !ptrs || !pool) {
+        free(items); free(ptrs); free(pool);
+        return 0;
+    }
+    char *o = pool;
+    int n = 0;
+    for (const char *b; (b = strstr(p, begin_m)) != NULL && n < count; ) {
+        const char *e = strstr(b, end_m);
+        if (!e) break;
+        e += sizeof(end_m) - 1;
+        items[n].ptr = o;
+        size_t clen = (size_t)(e - b);
+        memcpy(o, b, clen);
+        o += clen;
+        *o++ = '\n';
+        items[n].size = (size_t)(o - items[n].ptr);
+        *o++ = '\0';
+        ptrs[n] = &items[n];
+        n++;
+        p = e;
+    }
+    int r = sceHttpsLoadCert(g_http_ctx_id, n, ptrs, NULL, NULL);
+    free(items);
+    free(ptrs);
+    free(pool);
+    if (r == 0) {
+        log_msg("http", "loaded %d Mozilla root CA(s)", n);
+        return n;
+    }
+    log_msg("http", "sceHttpsLoadCert returned 0x%08x (will rely on SSL callback)", (unsigned)r);
     return 0;
 }
 
 int engine_init(void) {
-    if (sceNetInit() < 0) {
-        log_msg("engine", "sceNetInit failed (may already be initialized)");
-    }
-    /* Reasonable pool sizes matching ps5dm (avoids exhausting payload process memory) */
-    g_net_mem_id = sceNetPoolCreate("flowdl_net", 1 * 1024 * 1024, 0);
+    int r = sceNetInit();
+    if (r < 0) log_msg("http", "sceNetInit 0x%08x (may already be up)", (unsigned)r);
+    g_net_mem_id = sceNetPoolCreate("flowdl", NET_POOL_SIZE, 0);
     if (g_net_mem_id < 0) {
-        log_msg("engine", "sceNetPoolCreate failed: 0x%x", g_net_mem_id);
+        log_msg("http", "sceNetPoolCreate failed: 0x%08x", (unsigned)g_net_mem_id);
         return -1;
     }
-    g_ssl_ctx_id = sceSslInit(12 * 1024 * 1024);
+    g_ssl_ctx_id = sceSslInit(SSL_POOL_SIZE);
     if (g_ssl_ctx_id < 0) {
-        log_msg("engine", "sceSslInit(12 MB) failed: 0x%x, trying 4 MB", g_ssl_ctx_id);
+        log_msg("http", "sceSslInit(16 MB) failed 0x%08x, trying 4 MB", (unsigned)g_ssl_ctx_id);
         g_ssl_ctx_id = sceSslInit(4 * 1024 * 1024);
     }
     if (g_ssl_ctx_id < 0) {
-        log_msg("engine", "sceSslInit failed: 0x%x", g_ssl_ctx_id);
+        log_msg("http", "sceSslInit failed: 0x%08x", (unsigned)g_ssl_ctx_id);
         return -1;
     }
-    g_http_ctx_id = sceHttp2Init(g_net_mem_id, g_ssl_ctx_id, 8 * 1024 * 1024, 1);
+    g_http_ctx_id = sceHttpInit(g_net_mem_id, g_ssl_ctx_id, HTTP_POOL_SIZE);
     if (g_http_ctx_id < 0) {
-        log_msg("engine", "sceHttp2Init failed: 0x%x", g_http_ctx_id);
+        log_msg("http", "sceHttpInit failed: 0x%08x", (unsigned)g_http_ctx_id);
         return -1;
     }
-    log_msg("engine", "HTTP2/SSL engine ready (64-conn pool, net=%d ssl=%d http2=%d)",
-            g_net_mem_id, g_ssl_ctx_id, g_http_ctx_id);
+    log_msg("http", "libSceHttp ready (ctx=%d ssl=%d net=%d)", g_http_ctx_id, g_ssl_ctx_id, g_net_mem_id);
+    load_mozilla_roots();
     return 0;
 }
 
 void engine_term(void) {
-    if (g_http_ctx_id >= 0) {
-        sceHttp2Term(g_http_ctx_id);
-        g_http_ctx_id = -1;
+    /* Never risk hanging on term in payload shutdown */
+    g_http_ctx_id = -1;
+}
+
+/* ---------- header & URL helpers ---------- */
+
+static void strip_fragment(char *url) {
+    char *h = strchr(url, '#');
+    if (h) *h = '\0';
+}
+
+static bool get_hdr(const char *headers, size_t len, const char *name, char *out, size_t out_sz) {
+    out[0] = '\0';
+    if (!headers || len == 0) return false;
+    size_t nlen = strlen(name);
+    size_t i = 0;
+    while (i < len) {
+        size_t e = i;
+        while (e < len && headers[e] != '\n') e++;
+        if (e - i > nlen && strncasecmp(headers + i, name, nlen) == 0 && headers[i + nlen] == ':') {
+            size_t v = i + nlen + 1;
+            size_t end = e;
+            while (v < end && (headers[v] == ' ' || headers[v] == '\t')) v++;
+            while (end > v && (headers[end - 1] == '\r' || headers[end - 1] == ' ' || headers[end - 1] == '\t')) end--;
+            size_t k = (end - v < out_sz - 1) ? (end - v) : (out_sz - 1);
+            memcpy(out, headers + v, k);
+            out[k] = '\0';
+            return true;
+        }
+        i = e + 1;
     }
-    if (g_ssl_ctx_id >= 0) {
-        sceSslTerm(g_ssl_ctx_id);
-        g_ssl_ctx_id = -1;
+    return false;
+}
+
+static bool parse_content_range(const char *val, int64_t *total_out) {
+    *total_out = -1;
+    const char *slash = strchr(val, '/');
+    if (!slash) return false;
+    slash++;
+    if (!isdigit((unsigned char)*slash)) return false;
+    *total_out = strtoll(slash, NULL, 10);
+    return *total_out > 0;
+}
+
+static size_t url_origin_len(const char *url) {
+    const char *s = strstr(url, "://");
+    if (!s || s == url) return 0;
+    s += 3;
+    return (size_t)(s - url) + strcspn(s, "/?#");
+}
+
+static void resolve_url(const char *base, const char *loc, char *out, size_t out_sz) {
+    if (url_origin_len(loc) > 0) {
+        snprintf(out, out_sz, "%s", loc);
+        return;
     }
-    if (g_net_mem_id >= 0) {
-        sceNetPoolDestroy(g_net_mem_id);
-        g_net_mem_id = -1;
+    size_t olen = url_origin_len(base);
+    if (olen == 0) {
+        snprintf(out, out_sz, "%s", loc);
+        return;
+    }
+    if (loc[0] == '/' && loc[1] == '/') {
+        const char *sc = strstr(base, "://");
+        snprintf(out, out_sz, "%.*s:%s", (int)(sc - base), base, loc);
+    } else if (loc[0] == '/') {
+        snprintf(out, out_sz, "%.*s%s", (int)olen, base, loc);
+    } else {
+        size_t pend = olen + strcspn(base + olen, "?#");
+        size_t dend = olen;
+        for (size_t i = olen; i < pend; i++) {
+            if (base[i] == '/') dend = i + 1;
+        }
+        if (dend == olen) snprintf(out, out_sz, "%.*s/%s", (int)olen, base, loc);
+        else snprintf(out, out_sz, "%.*s%s", (int)dend, base, loc);
     }
 }
+
+static bool looks_like_html_body(const char *buf, size_t len) {
+    size_t i = (len >= 3 && memcmp(buf, "\xef\xbb\xbf", 3) == 0) ? 3 : 0;
+    while (i < len && isspace((unsigned char)buf[i])) i++;
+    return (len - i >= 14 && strncasecmp(buf + i, "<!doctype html", 14) == 0) ||
+           (len - i >= 5 && strncasecmp(buf + i, "<html", 5) == 0);
+}
+
+static void http_close(HttpHandle *h) {
+    if (!h) return;
+    pthread_mutex_lock(&g_http_alloc_mtx);
+    if (h->req >= 0) sceHttpDeleteRequest(h->req);
+    if (h->conn >= 0) sceHttpDeleteConnection(h->conn);
+    if (h->tmpl >= 0) sceHttpDeleteTemplate(h->tmpl);
+    pthread_mutex_unlock(&g_http_alloc_mtx);
+    free(h);
+}
+
+static HttpHandle *http_open_once(const char *url, const char *method, const char *range,
+                                  const char *referer, const char *auth_bearer,
+                                  const char *content_type, const char *body, size_t body_len,
+                                  bool insecure, int *out_err_code, int *out_req_slot) {
+    if (out_err_code) *out_err_code = 0;
+    HttpHandle *h = (HttpHandle *)calloc(1, sizeof(HttpHandle));
+    if (!h) return NULL;
+    h->tmpl = h->conn = h->req = -1;
+
+    pthread_mutex_lock(&g_http_alloc_mtx);
+    h->tmpl = sceHttpCreateTemplate(g_http_ctx_id, FLOWDL_UA, HTTP_VER_1_1, 0);
+    if (h->tmpl >= 0) {
+        sceHttpSetResolveTimeOut(h->tmpl, 15 * 1000000U);
+        sceHttpSetConnectTimeOut(h->tmpl, 20 * 1000000U);
+        sceHttpSetSendTimeOut(h->tmpl, 20 * 1000000U);
+        sceHttpSetRecvTimeOut(h->tmpl, 30 * 1000000U);
+        sceHttpSetAutoRedirect(h->tmpl, 0);
+        sceHttpSetResponseHeaderMaxSize(h->tmpl, HDR_MAX);
+        if (insecure) sceHttpsSetSslCallback(h->tmpl, ssl_accept_any, NULL);
+        h->conn = sceHttpCreateConnectionWithURL(h->tmpl, url, 1);
+    }
+    if (h->conn >= 0) {
+        h->req = sceHttpCreateRequestWithURL2(h->conn, method ? method : "GET", url, body ? body_len : 0);
+    }
+    pthread_mutex_unlock(&g_http_alloc_mtx);
+
+    if (h->req < 0) {
+        int ec = (h->tmpl < 0) ? h->tmpl : (h->conn < 0) ? h->conn : h->req;
+        if (out_err_code) *out_err_code = ec;
+        http_close(h);
+        return NULL;
+    }
+
+    if (range && range[0]) sceHttpAddRequestHeader(h->req, "Range", range, HEADER_OVERWRITE);
+    if (referer && referer[0]) sceHttpAddRequestHeader(h->req, "Referer", referer, HEADER_OVERWRITE);
+    if (auth_bearer && auth_bearer[0]) {
+        char ah[320];
+        snprintf(ah, sizeof(ah), "Bearer %s", auth_bearer);
+        sceHttpAddRequestHeader(h->req, "Authorization", ah, HEADER_OVERWRITE);
+    }
+    if (content_type && content_type[0]) {
+        sceHttpAddRequestHeader(h->req, "Content-Type", content_type, HEADER_OVERWRITE);
+    }
+    sceHttpAddRequestHeader(h->req, "Accept", "*/*", HEADER_OVERWRITE);
+
+    if (out_req_slot) {
+        pthread_mutex_lock(&g_mutex);
+        *out_req_slot = h->req;
+        pthread_mutex_unlock(&g_mutex);
+    }
+
+    int sr = sceHttpSendRequest(h->req, body, body ? body_len : 0);
+    if (sr < 0) {
+        if (out_req_slot) {
+            pthread_mutex_lock(&g_mutex);
+            *out_req_slot = -1;
+            pthread_mutex_unlock(&g_mutex);
+        }
+        if (out_err_code) *out_err_code = sr;
+        http_close(h);
+        return NULL;
+    }
+
+    raise_rcvbuf();
+
+    if (sceHttpGetStatusCode(h->req, &h->status) < 0) {
+        if (out_req_slot) {
+            pthread_mutex_lock(&g_mutex);
+            *out_req_slot = -1;
+            pthread_mutex_unlock(&g_mutex);
+        }
+        http_close(h);
+        return NULL;
+    }
+    sceHttpGetAllResponseHeaders(h->req, &h->hdrs, &h->hdr_len);
+    return h;
+}
+
+static HttpHandle *http_open_follow(const char *start_url, const char *method, const char *range,
+                                    const char *referer, const char *auth_bearer,
+                                    const char *content_type, const char *body, size_t body_len,
+                                    bool insecure, char *final_url, size_t final_sz,
+                                    int *out_err_code, int *out_req_slot) {
+    char cur[MAX_URL_LEN];
+    strncpy(cur, start_url, sizeof(cur) - 1);
+    cur[sizeof(cur) - 1] = '\0';
+    strip_fragment(cur);
+
+    for (int hop = 0; hop < MAX_HOPS; hop++) {
+        HttpHandle *h = http_open_once(cur, method, range, referer, auth_bearer,
+                                       content_type, body, body_len, insecure,
+                                       out_err_code, out_req_slot);
+        if (!h) return NULL;
+
+        if (h->status == 301 || h->status == 302 || h->status == 303 ||
+            h->status == 307 || h->status == 308) {
+            char loc[MAX_URL_LEN];
+            bool has_loc = get_hdr(h->hdrs, h->hdr_len, "Location", loc, sizeof(loc)) && loc[0];
+            if (out_req_slot) {
+                pthread_mutex_lock(&g_mutex);
+                *out_req_slot = -1;
+                pthread_mutex_unlock(&g_mutex);
+            }
+            http_close(h);
+            if (!has_loc) {
+                if (out_err_code) *out_err_code = -2;
+                return NULL;
+            }
+            char next[MAX_URL_LEN];
+            resolve_url(cur, loc, next, sizeof(next));
+            strncpy(cur, next, sizeof(cur) - 1);
+            cur[sizeof(cur) - 1] = '\0';
+            strip_fragment(cur);
+            if (hop == 0 && auth_bearer && auth_bearer[0]) auth_bearer = NULL; /* don't leak bearer cross-host */
+            continue;
+        }
+        if (final_url && final_sz > 0) {
+            strncpy(final_url, cur, final_sz - 1);
+            final_url[final_sz - 1] = '\0';
+        }
+        return h;
+    }
+    if (out_err_code) *out_err_code = -3;
+    return NULL;
+}
+
+/* ---------- Public helpers used by debrid.c and catch.c ---------- */
+
+int engine_http_get_text(const char *url, const char *auth_bearer,
+                         char *out_buf, size_t out_sz, int *out_status) {
+    if (out_status) *out_status = 0;
+    if (out_buf && out_sz > 0) out_buf[0] = '\0';
+    int ec = 0;
+    HttpHandle *h = http_open_follow(url, "GET", NULL, NULL, auth_bearer, NULL, NULL, 0,
+                                     true, NULL, 0, &ec, NULL);
+    if (!h) return ec ? ec : -1;
+    if (out_status) *out_status = h->status;
+    size_t pos = 0;
+    while (pos + 1 < out_sz) {
+        int n = sceHttpReadData(h->req, out_buf + pos, out_sz - 1 - pos);
+        if (n <= 0) break;
+        pos += (size_t)n;
+    }
+    out_buf[pos] = '\0';
+    http_close(h);
+    return 0;
+}
+
+int engine_http_post_form(const char *url, const char *auth_bearer,
+                          const char *content_type, const char *body,
+                          char *out_buf, size_t out_sz, int *out_status) {
+    if (out_status) *out_status = 0;
+    if (out_buf && out_sz > 0) out_buf[0] = '\0';
+    int ec = 0;
+    size_t blen = body ? strlen(body) : 0;
+    HttpHandle *h = http_open_follow(url, "POST", NULL, NULL, auth_bearer, content_type, body, blen,
+                                     true, NULL, 0, &ec, NULL);
+    if (!h) return ec ? ec : -1;
+    if (out_status) *out_status = h->status;
+    size_t pos = 0;
+    while (pos + 1 < out_sz) {
+        int n = sceHttpReadData(h->req, out_buf + pos, out_sz - 1 - pos);
+        if (n <= 0) break;
+        pos += (size_t)n;
+    }
+    out_buf[pos] = '\0';
+    http_close(h);
+    return 0;
+}
+
+bool engine_probe_is_file(const char *url, const char *referer, int *out_status, int64_t *out_size) {
+    if (out_status) *out_status = 0;
+    if (out_size) *out_size = -1;
+    char final_url[MAX_URL_LEN];
+    int ec = 0;
+    HttpHandle *h = http_open_follow(url, "GET", "bytes=0-0", referer, NULL, NULL, NULL, 0,
+                                     true, final_url, sizeof(final_url), &ec, NULL);
+    if (!h) return false;
+    if (out_status) *out_status = h->status;
+    if (h->status != 200 && h->status != 206) {
+        http_close(h);
+        return false;
+    }
+    char ct[128] = "", cd[512] = "", cr[128] = "", cl[64] = "";
+    get_hdr(h->hdrs, h->hdr_len, "Content-Type", ct, sizeof(ct));
+    get_hdr(h->hdrs, h->hdr_len, "Content-Disposition", cd, sizeof(cd));
+    get_hdr(h->hdrs, h->hdr_len, "Content-Range", cr, sizeof(cr));
+    get_hdr(h->hdrs, h->hdr_len, "Content-Length", cl, sizeof(cl));
+
+    bool is_page = (strncasecmp(ct, "text/html", 9) == 0 ||
+                    strncasecmp(ct, "application/xhtml", 17) == 0);
+    char cd_name[MAX_NAME_LEN];
+    extract_filename_from_cd(cd, cd_name, sizeof(cd_name));
+    if (is_page && cd_name[0] && !strstr(cd_name, ".htm")) {
+        is_page = false;
+    }
+    int64_t sz = -1;
+    if (h->status == 206 && parse_content_range(cr, &sz)) {
+        /* Exact total size from Content-Range: bytes 0-0/<TOTAL> */
+    } else if (cl[0]) {
+        sz = strtoll(cl, NULL, 10);
+    }
+    if (out_size) *out_size = sz;
+
+    if (!is_page && h->status == 200) {
+        char sniff[256];
+        int sn = sceHttpReadData(h->req, sniff, sizeof(sniff) - 1);
+        if (sn > 0 && looks_like_html_body(sniff, (size_t)sn)) {
+            is_page = true;
+        }
+    }
+    http_close(h);
+    return !is_page;
+}
+
+/* ---------- Settings & Queue persistence ---------- */
 
 void settings_save_locked(void) {
     char dir_esc[MAX_PATH_LEN * 2];
@@ -131,15 +525,13 @@ void settings_save_locked(void) {
         g_settings.default_insecure ? "true" : "false",
         g_settings.auto_resume_on_start ? "true" : "false",
         g_settings.notify_toast ? "true" : "false");
-    if (n > 0) {
-        write_file_atomic(FLOWDL_SETTINGS_FILE, buf, (size_t)n);
-    }
+    if (n > 0) write_file_atomic(FLOWDL_SETTINGS_FILE, buf, (size_t)n);
 }
 
 void settings_load(void) {
     strcpy(g_settings.default_dir, "/data/downloads");
-    g_settings.default_conns_internal = 8;
-    g_settings.default_conns_usb = 4;
+    g_settings.default_conns_internal = 16;
+    g_settings.default_conns_usb = 8;
     g_settings.default_insecure = true;
     g_settings.auto_resume_on_start = false;
     g_settings.notify_toast = true;
@@ -152,8 +544,8 @@ void settings_load(void) {
     if (json_get_string(raw, "default_dir", dir, sizeof(dir)) == 0 && dir[0]) {
         strncpy(g_settings.default_dir, dir, sizeof(g_settings.default_dir) - 1);
     }
-    int ci = json_get_int(raw, "default_conns_internal", 8);
-    int cu = json_get_int(raw, "default_conns_usb", 4);
+    int ci = json_get_int(raw, "default_conns_internal", 16);
+    int cu = json_get_int(raw, "default_conns_usb", 8);
     g_settings.default_conns_internal = (ci < 1) ? 1 : (ci > MAX_CONNS ? MAX_CONNS : ci);
     g_settings.default_conns_usb = (cu < 1) ? 1 : (cu > MAX_CONNS ? MAX_CONNS : cu);
     g_settings.default_insecure = json_get_bool(raw, "default_insecure", true);
@@ -166,6 +558,11 @@ static void seg_state_path(int id, char *out, size_t out_sz) {
     snprintf(out, out_sz, "%s/seg_%d.bin", FLOWDL_DATA_DIR, id);
 }
 
+static void init_item_reqs(DownloadItem *it) {
+    it->active_req_id = -1;
+    for (int i = 0; i < MAX_CONNS; i++) it->worker_reqs[i] = -1;
+}
+
 void queue_save_locked(void) {
     size_t cap = 65536;
     char *buf = (char *)malloc(cap);
@@ -174,65 +571,56 @@ void queue_save_locked(void) {
     pos += (size_t)snprintf(buf + pos, cap - pos, "{\"next_id\":%d,\"downloads\":[", g_next_id);
     for (int i = 0; i < g_item_count; i++) {
         DownloadItem *it = &g_items[i];
-        char u[MAX_URL_LEN * 2], ru[MAX_URL_LEN * 2], d[MAX_PATH_LEN * 2];
-        char nm[MAX_NAME_LEN * 2], ref[MAX_REFERER_LEN * 2], err[MAX_ERR_LEN * 2];
-        char ct[256], et[256];
-        json_escape(u, sizeof(u), it->url);
-        json_escape(ru, sizeof(ru), it->resolved_url);
-        json_escape(d, sizeof(d), it->dir);
-        json_escape(nm, sizeof(nm), it->name);
-        json_escape(ref, sizeof(ref), it->referer);
-        json_escape(err, sizeof(err), it->error);
-        json_escape(ct, sizeof(ct), it->content_type);
-        json_escape(et, sizeof(et), it->etag);
+        char *u = (char *)malloc(MAX_URL_LEN * 2);
+        char *ru = (char *)malloc(MAX_URL_LEN * 2);
+        char *d = (char *)malloc(MAX_PATH_LEN * 2);
+        char *nm = (char *)malloc(MAX_NAME_LEN * 2);
+        char *ref = (char *)malloc(MAX_REFERER_LEN * 2);
+        char *err = (char *)malloc(MAX_ERR_LEN * 2);
+        char *entry = (char *)malloc(16384);
+        if (!u || !ru || !d || !nm || !ref || !err || !entry) {
+            free(u); free(ru); free(d); free(nm); free(ref); free(err); free(entry);
+            break;
+        }
+        json_escape(u, MAX_URL_LEN * 2, it->url);
+        json_escape(ru, MAX_URL_LEN * 2, it->resolved_url);
+        json_escape(d, MAX_PATH_LEN * 2, it->dir);
+        json_escape(nm, MAX_NAME_LEN * 2, it->name);
+        json_escape(ref, MAX_REFERER_LEN * 2, it->referer);
+        json_escape(err, MAX_ERR_LEN * 2, it->error);
 
         const char *st = state_to_str(it->state);
-        if (it->state == DL_STATE_DOWNLOADING || it->state == DL_STATE_PROBING) {
-            st = "paused";
-        }
-        int need = snprintf(NULL, 0,
+        if (it->state == DL_STATE_DOWNLOADING || it->state == DL_STATE_PROBING) st = "paused";
+
+        int elen = snprintf(entry, 16384,
             "%s{\"id\":%d,\"url\":\"%s\",\"resolved_url\":\"%s\",\"dir\":\"%s\",\"name\":\"%s\","
-            "\"referer\":\"%s\",\"error\":\"%s\",\"content_type\":\"%s\",\"etag\":\"%s\","
+            "\"referer\":\"%s\",\"error\":\"%s\",\"content_type\":\"\",\"etag\":\"\","
             "\"conns\":%d,\"insecure\":%s,\"is_usb\":%s,\"accept_ranges\":%s,"
             "\"state\":\"%s\",\"total_size\":%lld,\"downloaded\":%lld,"
             "\"created_at\":%lld,\"updated_at\":%lld}",
-            i > 0 ? "," : "", it->id, u, ru, d, nm, ref, err, ct, et,
+            i > 0 ? "," : "", it->id, u, ru, d, nm, ref, err,
             it->requested_conns,
             it->insecure ? "true" : "false",
             it->is_usb ? "true" : "false",
             it->accept_ranges ? "true" : "false",
             st, (long long)it->total_size, (long long)it->downloaded,
             (long long)it->created_at, (long long)it->updated_at);
-        if (pos + (size_t)need + 128 >= cap) {
+        if (pos + (size_t)elen + 64 >= cap) {
             cap *= 2;
             char *nb = (char *)realloc(buf, cap);
-            if (!nb) break;
+            if (!nb) {
+                free(u); free(ru); free(d); free(nm); free(ref); free(err); free(entry);
+                break;
+            }
             buf = nb;
         }
-        pos += (size_t)snprintf(buf + pos, cap - pos,
-            "%s{\"id\":%d,\"url\":\"%s\",\"resolved_url\":\"%s\",\"dir\":\"%s\",\"name\":\"%s\","
-            "\"referer\":\"%s\",\"error\":\"%s\",\"content_type\":\"%s\",\"etag\":\"%s\","
-            "\"conns\":%d,\"insecure\":%s,\"is_usb\":%s,\"accept_ranges\":%s,"
-            "\"state\":\"%s\",\"total_size\":%lld,\"downloaded\":%lld,"
-            "\"created_at\":%lld,\"updated_at\":%lld}",
-            i > 0 ? "," : "", it->id, u, ru, d, nm, ref, err, ct, et,
-            it->requested_conns,
-            it->insecure ? "true" : "false",
-            it->is_usb ? "true" : "false",
-            it->accept_ranges ? "true" : "false",
-            st, (long long)it->total_size, (long long)it->downloaded,
-            (long long)it->created_at, (long long)it->updated_at);
+        memcpy(buf + pos, entry, (size_t)elen);
+        pos += (size_t)elen;
+        free(u); free(ru); free(d); free(nm); free(ref); free(err); free(entry);
     }
     pos += (size_t)snprintf(buf + pos, cap - pos, "]}");
     write_file_atomic(FLOWDL_QUEUE_FILE, buf, pos);
     free(buf);
-}
-
-static void init_item_reqs(DownloadItem *it) {
-    it->active_req_id = -1;
-    for (int i = 0; i < MAX_CONNS; i++) {
-        it->worker_reqs[i] = -1;
-    }
 }
 
 void queue_load(void) {
@@ -243,7 +631,6 @@ void queue_load(void) {
     pthread_mutex_lock(&g_mutex);
     g_next_id = json_get_int(raw, "next_id", 1);
     if (g_next_id < 1) g_next_id = 1;
-
     const char *arr = strstr(raw, "\"downloads\"");
     if (arr) arr = strchr(arr, '[');
     if (arr) {
@@ -271,7 +658,6 @@ void queue_load(void) {
                 end++;
             }
             if (!*end) break;
-
             size_t olen = (size_t)(end - obj + 1);
             char *chunk = (char *)malloc(olen + 1);
             if (!chunk) break;
@@ -288,8 +674,6 @@ void queue_load(void) {
             json_get_string(chunk, "name", it->name, sizeof(it->name));
             json_get_string(chunk, "referer", it->referer, sizeof(it->referer));
             json_get_string(chunk, "error", it->error, sizeof(it->error));
-            json_get_string(chunk, "content_type", it->content_type, sizeof(it->content_type));
-            json_get_string(chunk, "etag", it->etag, sizeof(it->etag));
             it->requested_conns = json_get_int(chunk, "conns", 0);
             it->insecure = json_get_bool(chunk, "insecure", true);
             it->is_usb = is_usb_path(it->dir);
@@ -298,7 +682,6 @@ void queue_load(void) {
             it->downloaded = json_get_int64(chunk, "downloaded", 0);
             it->created_at = json_get_int64(chunk, "created_at", now_epoch_sec());
             it->updated_at = json_get_int64(chunk, "updated_at", now_epoch_sec());
-
             char st_str[32] = "paused";
             json_get_string(chunk, "state", st_str, sizeof(st_str));
             it->state = str_to_state(st_str);
@@ -307,7 +690,6 @@ void queue_load(void) {
             }
             if (it->id >= g_next_id) g_next_id = it->id + 1;
             if (it->url[0]) g_item_count++;
-
             free(chunk);
             p = end + 1;
         }
@@ -317,46 +699,22 @@ void queue_load(void) {
     log_msg("queue", "loaded %d item(s)", g_item_count);
 }
 
-static int find_item_idx_locked(int id) {
+static int find_idx(int id) {
     for (int i = 0; i < g_item_count; i++) {
         if (g_items[i].id == id) return i;
     }
     return -1;
 }
 
-static void item_build_filepath(const DownloadItem *it, char *out, size_t out_sz) {
-    size_t dlen = strlen(it->dir);
-    if (dlen > 0 && it->dir[dlen - 1] == '/') {
-        snprintf(out, out_sz, "%s%s", it->dir, it->name);
-    } else {
-        snprintf(out, out_sz, "%s/%s", it->dir, it->name);
-    }
-}
-
-static void abort_all_reqs_locked(DownloadItem *it, int *out_reqs, int *out_count) {
-    int n = 0;
-    if (it->active_req_id >= 0 && n < MAX_CONNS + 1) {
-        out_reqs[n++] = it->active_req_id;
-    }
-    for (int i = 0; i < MAX_CONNS; i++) {
-        if (it->worker_reqs[i] >= 0) {
-            out_reqs[n++] = it->worker_reqs[i];
-        }
-    }
-    *out_count = n;
-}
-
-static void abort_req_list(const int *reqs, int count) {
+static void abort_reqs(const int *reqs, int count) {
     for (int i = 0; i < count; i++) {
-        sceHttp2AbortRequest(reqs[i]);
+        if (reqs[i] >= 0) sceHttpAbortRequest(reqs[i]);
     }
 }
 
 int engine_add_download(const char *url, const char *dir, const char *name,
                         const char *referer, int conns, bool insecure) {
-    if (!url || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0)) {
-        return -1;
-    }
+    if (!url || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0)) return -1;
     pthread_mutex_lock(&g_mutex);
     if (g_item_count >= MAX_DOWNLOADS) {
         pthread_mutex_unlock(&g_mutex);
@@ -367,68 +725,52 @@ int engine_add_download(const char *url, const char *dir, const char *name,
     init_item_reqs(it);
     it->id = g_next_id++;
     strncpy(it->url, url, sizeof(it->url) - 1);
-    if (dir && dir[0]) {
-        strncpy(it->dir, dir, sizeof(it->dir) - 1);
-    } else {
-        strncpy(it->dir, g_settings.default_dir, sizeof(it->dir) - 1);
-    }
+    strncpy(it->dir, (dir && dir[0]) ? dir : g_settings.default_dir, sizeof(it->dir) - 1);
     it->is_usb = is_usb_path(it->dir);
     if (name && name[0]) {
         strncpy(it->name, name, sizeof(it->name) - 1);
         sanitize_filename(it->name);
     } else {
         extract_filename_from_url(url, it->name, sizeof(it->name));
-        if (!it->name[0]) {
-            snprintf(it->name, sizeof(it->name), "flowdl_%d.bin", it->id);
-        }
+        if (!it->name[0]) snprintf(it->name, sizeof(it->name), "flowdl_%d.bin", it->id);
     }
-    if (referer && referer[0]) {
-        strncpy(it->referer, referer, sizeof(it->referer) - 1);
-    }
+    if (referer && referer[0]) strncpy(it->referer, referer, sizeof(it->referer) - 1);
     it->requested_conns = (conns < 0) ? 0 : (conns > MAX_CONNS ? MAX_CONNS : conns);
     it->insecure = insecure;
     it->state = DL_STATE_QUEUED;
     it->total_size = -1;
-    it->downloaded = 0;
-    it->created_at = now_epoch_sec();
-    it->updated_at = it->created_at;
-
+    it->created_at = it->updated_at = now_epoch_sec();
     int id = it->id;
     queue_save_locked();
     pthread_mutex_unlock(&g_mutex);
-
-    log_msg("queue", "added #%d -> %s/%s (usb=%d, req_conns=%d)",
-            id, it->dir, it->name, it->is_usb ? 1 : 0, it->requested_conns);
+    log_msg("queue", "added #%d -> %s/%s (conns=%d, usb=%d)", id, it->dir, it->name, it->requested_conns, it->is_usb ? 1 : 0);
     return id;
 }
 
 int engine_pause_download(int id) {
     int reqs[MAX_CONNS + 1];
     int rcnt = 0;
-
     pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
-    if (idx < 0) {
-        pthread_mutex_unlock(&g_mutex);
-        return -1;
-    }
+    int idx = find_idx(id);
+    if (idx < 0) { pthread_mutex_unlock(&g_mutex); return -1; }
     DownloadItem *it = &g_items[idx];
     if (it->state == DL_STATE_QUEUED) {
         it->state = DL_STATE_PAUSED;
         it->speed_bps = 0;
         it->active_conns = 0;
-        it->updated_at = now_epoch_sec();
         queue_save_locked();
         pthread_mutex_unlock(&g_mutex);
-        log_msg("dl", "#%d paused from queue", id);
         return 0;
     }
     if (it->state == DL_STATE_DOWNLOADING || it->state == DL_STATE_PROBING) {
         it->pause_req = 1;
-        abort_all_reqs_locked(it, reqs, &rcnt);
+        if (it->active_req_id >= 0) reqs[rcnt++] = it->active_req_id;
+        for (int i = 0; i < MAX_CONNS; i++) {
+            if (it->worker_reqs[i] >= 0) reqs[rcnt++] = it->worker_reqs[i];
+        }
         pthread_mutex_unlock(&g_mutex);
-        abort_req_list(reqs, rcnt);
-        log_msg("dl", "#%d instant pause requested (%d active req(s) aborted)", id, rcnt);
+        abort_reqs(reqs, rcnt);
+        log_msg("dl", "#%d pause requested (%d req(s) aborted)", id, rcnt);
         return 0;
     }
     pthread_mutex_unlock(&g_mutex);
@@ -437,11 +779,8 @@ int engine_pause_download(int id) {
 
 int engine_resume_download(int id) {
     pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
-    if (idx < 0) {
-        pthread_mutex_unlock(&g_mutex);
-        return -1;
-    }
+    int idx = find_idx(id);
+    if (idx < 0) { pthread_mutex_unlock(&g_mutex); return -1; }
     DownloadItem *it = &g_items[idx];
     if (it->state == DL_STATE_PAUSED || it->state == DL_STATE_ERROR || it->state == DL_STATE_CANCELLED) {
         it->state = DL_STATE_QUEUED;
@@ -456,76 +795,61 @@ int engine_resume_download(int id) {
     return 0;
 }
 
-int engine_retry_download(int id) {
-    return engine_resume_download(id);
-}
+int engine_retry_download(int id) { return engine_resume_download(id); }
 
 int engine_replace_url(int id, const char *new_url) {
-    if (!new_url || (strncmp(new_url, "http://", 7) != 0 && strncmp(new_url, "https://", 8) != 0)) {
-        return -1;
-    }
+    if (!new_url || (strncmp(new_url, "http://", 7) != 0 && strncmp(new_url, "https://", 8) != 0)) return -1;
     pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
-    if (idx < 0) {
-        pthread_mutex_unlock(&g_mutex);
-        return -1;
-    }
+    int idx = find_idx(id);
+    if (idx < 0) { pthread_mutex_unlock(&g_mutex); return -1; }
     DownloadItem *it = &g_items[idx];
     strncpy(it->url, new_url, sizeof(it->url) - 1);
-    it->url[sizeof(it->url) - 1] = '\0';
     it->resolved_url[0] = '\0';
     it->error[0] = '\0';
     it->downloaded = 0;
     it->total_size = -1;
-    it->pause_req = 0;
-    it->cancel_req = 0;
+    it->pause_req = it->cancel_req = 0;
     it->state = DL_STATE_QUEUED;
     it->updated_at = now_epoch_sec();
     extract_filename_from_url(new_url, it->name, sizeof(it->name));
     if (!it->name[0]) snprintf(it->name, sizeof(it->name), "flowdl_%d.bin", it->id);
     queue_save_locked();
     pthread_mutex_unlock(&g_mutex);
-    log_msg("dl", "#%d URL replaced -> %s", id, new_url);
+    log_msg("dl", "#%d URL replaced -> %s", id, it->name);
     return 0;
 }
 
 int engine_delete_download(int id, bool delete_file) {
     int reqs[MAX_CONNS + 1];
     int rcnt = 0;
-
     pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
-    if (idx < 0) {
-        pthread_mutex_unlock(&g_mutex);
-        return -1;
-    }
+    int idx = find_idx(id);
+    if (idx < 0) { pthread_mutex_unlock(&g_mutex); return -1; }
     DownloadItem *it = &g_items[idx];
     if (it->state == DL_STATE_DOWNLOADING || it->state == DL_STATE_PROBING) {
         it->cancel_req = 1;
         it->delete_file_req = delete_file ? 1 : 0;
-        abort_all_reqs_locked(it, reqs, &rcnt);
+        if (it->active_req_id >= 0) reqs[rcnt++] = it->active_req_id;
+        for (int i = 0; i < MAX_CONNS; i++) {
+            if (it->worker_reqs[i] >= 0) reqs[rcnt++] = it->worker_reqs[i];
+        }
         pthread_mutex_unlock(&g_mutex);
-        abort_req_list(reqs, rcnt);
-        log_msg("dl", "#%d instant cancel requested (%d req(s) aborted, rm=%d)",
-                id, rcnt, delete_file ? 1 : 0);
+        abort_reqs(reqs, rcnt);
+        log_msg("dl", "#%d cancel requested (%d req(s) aborted)", id, rcnt);
         return 0;
     }
     char path[MAX_PATH_LEN + MAX_NAME_LEN + 8];
     char part[MAX_PATH_LEN + MAX_NAME_LEN + 16];
     char spath[MAX_PATH_LEN];
-    item_build_filepath(it, path, sizeof(path));
+    snprintf(path, sizeof(path), "%s/%s", it->dir, it->name);
     snprintf(part, sizeof(part), "%s.flowpart", path);
     seg_state_path(id, spath, sizeof(spath));
     unlink(spath);
     if (delete_file) {
         unlink(part);
-        if (it->state != DL_STATE_DONE) {
-            unlink(path);
-        }
+        if (it->state != DL_STATE_DONE) unlink(path);
     }
-    for (int i = idx; i < g_item_count - 1; i++) {
-        g_items[i] = g_items[i + 1];
-    }
+    for (int i = idx; i < g_item_count - 1; i++) g_items[i] = g_items[i + 1];
     g_item_count--;
     queue_save_locked();
     pthread_mutex_unlock(&g_mutex);
@@ -533,254 +857,135 @@ int engine_delete_download(int id, bool delete_file) {
     return 0;
 }
 
-static bool get_header_value(const char *headers, size_t headers_len,
-                             const char *name, char *out, size_t out_sz) {
-    out[0] = '\0';
-    if (!headers || headers_len == 0) return false;
-    size_t nlen = strlen(name);
-    const char *p = headers;
-    const char *end = headers + headers_len;
+/* ---------- Segmented Multi-Connection Engine (1..64 connections) ---------- */
 
-    while (p < end) {
-        const char *eol = memchr(p, '\n', (size_t)(end - p));
-        if (!eol) eol = end;
-        size_t llen = (size_t)(eol - p);
-        while (llen > 0 && p[llen - 1] == '\r') llen--;
-        if (llen > nlen + 1 && strncasecmp(p, name, nlen) == 0 && p[nlen] == ':') {
-            const char *val = p + nlen + 1;
-            const char *vend = p + llen;
-            while (val < vend && (*val == ' ' || *val == '\t')) val++;
-            size_t vlen = (size_t)(vend - val);
-            if (vlen >= out_sz) vlen = out_sz - 1;
-            memcpy(out, val, vlen);
-            out[vlen] = '\0';
-            return true;
-        }
-        p = (eol < end) ? eol + 1 : end;
-    }
-    return false;
-}
-
-static void resolve_relative_url(const char *base, const char *loc, char *out, size_t out_sz) {
-    if (strncmp(loc, "http://", 7) == 0 || strncmp(loc, "https://", 8) == 0) {
-        strncpy(out, loc, out_sz - 1);
-        out[out_sz - 1] = '\0';
-        return;
-    }
-    const char *scheme_end = strstr(base, "://");
-    if (!scheme_end) {
-        strncpy(out, loc, out_sz - 1);
-        out[out_sz - 1] = '\0';
-        return;
-    }
-    const char *host_start = scheme_end + 3;
-    const char *path_start = strchr(host_start, '/');
-    size_t origin_len = path_start ? (size_t)(path_start - base) : strlen(base);
-    if (loc[0] == '/') {
-        snprintf(out, out_sz, "%.*s%s", (int)origin_len, base, loc);
-    } else {
-        const char *last_slash = strrchr(host_start, '/');
-        if (last_slash) {
-            size_t prefix = (size_t)(last_slash - base + 1);
-            snprintf(out, out_sz, "%.*s%s", (int)prefix, base, loc);
-        } else {
-            snprintf(out, out_sz, "%.*s/%s", (int)origin_len, base, loc);
-        }
-    }
-}
-
-#define FLOWDL_RCVBUF_WANT (512 * 1024)
-static int g_rcvbuf_logged = 0;
-
-/* Same proven optimization as PS5-Download-Manager: raise SO_RCVBUF from 64 KB to 512 KB */
-static void raise_rcvbuf(void) {
-    int found = 0, raised = 0, before = 0, after = 0;
-    for (int fd = 3; fd < 512; fd++) {
-        int type = 0, cur = 0;
-        socklen_t len = sizeof(type);
-        struct sockaddr_storage peer;
-        socklen_t plen = sizeof(peer);
-        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) != 0 || type != SOCK_STREAM) continue;
-        if (getpeername(fd, (struct sockaddr *)&peer, &plen) != 0) continue;
-        found++;
-        len = sizeof(cur);
-        if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &cur, &len) != 0 || cur >= FLOWDL_RCVBUF_WANT) continue;
-        int want = FLOWDL_RCVBUF_WANT;
-        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &want, sizeof(want));
-        int now = 0;
-        len = sizeof(now);
-        getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len);
-        if (now > cur) raised++;
-        before = cur;
-        after = now;
-    }
-    if (g_rcvbuf_logged < 3) {
-        g_rcvbuf_logged++;
-        log_msg("http2", "rcvbuf: %d socket(s), %d raised (%d KB -> %d KB)",
-                found, raised, before / 1024, after / 1024);
-    }
-}
-
-static int create_http_template(bool insecure) {
-    log_msg("http2", "creating template (ctx=%d, insecure=%d)", g_http_ctx_id, insecure ? 1 : 0);
-    int tmpl = sceHttp2CreateTemplate(g_http_ctx_id, FLOWDL_USER_AGENT, 3, 1);
-    log_msg("http2", "template=%d (0x%08x)", tmpl, (unsigned)tmpl);
-    if (tmpl < 0) return tmpl;
-    sceHttp2SetConnectTimeOut(tmpl, 15 * 1000000U);
-    sceHttp2SetSendTimeOut(tmpl, 15 * 1000000U);
-    sceHttp2SetRecvTimeOut(tmpl, 25 * 1000000U);
-    /* CRITICAL (proven in PS5-Download-Manager on FW 13.60):
-     * NEVER call sceHttp2SslDisableOption / sceHttpsDisableOption (hangs and kills process).
-     * Skipping cert verification MUST use ONLY the SSL callback returning 0.
-     * PS5 has no system CA list (-1), so also apply callback when default_insecure is on. */
-    if (insecure || g_settings.default_insecure) {
-        sceHttp2SetSslCallback(tmpl, ssl_verify_allow_all, NULL);
-    }
-    return tmpl;
-}
-
-static void set_item_error(int id, const char *msg) {
-    pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
-    if (idx >= 0) {
-        DownloadItem *it = &g_items[idx];
-        it->state = DL_STATE_ERROR;
-        it->speed_bps = 0;
-        it->active_conns = 0;
-        init_item_reqs(it);
-        strncpy(it->error, msg, sizeof(it->error) - 1);
-        it->updated_at = now_epoch_sec();
-        queue_save_locked();
-        ps5_notify("FlowDL: erro no download", it->name);
-    }
-    pthread_mutex_unlock(&g_mutex);
-    log_msg("dl", "#%d ERROR: %s", id, msg);
-}
-
-/* Segmented state file for exact multi-connection resume */
 typedef struct {
     int64_t total_size;
     int32_t num_segs;
     int32_t reserved;
     int64_t start[MAX_CONNS];
-    int64_t end[MAX_CONNS];     /* inclusive */
-    int64_t done[MAX_CONNS];    /* bytes written in this segment */
+    int64_t end[MAX_CONNS];
+    int64_t done[MAX_CONNS];
 } SegState;
 
-static int seg_state_load(int id, SegState *ss, int64_t expected_total) {
-    char path[MAX_PATH_LEN];
-    seg_state_path(id, path, sizeof(path));
-    int fd = open(path, O_RDONLY);
+static int seg_load(int id, SegState *ss, int64_t total) {
+    char p[MAX_PATH_LEN];
+    seg_state_path(id, p, sizeof(p));
+    int fd = open(p, O_RDONLY);
     if (fd < 0) return -1;
     ssize_t n = read(fd, ss, sizeof(*ss));
     close(fd);
     if (n != (ssize_t)sizeof(*ss)) return -1;
-    if (ss->total_size != expected_total || ss->num_segs < 1 || ss->num_segs > MAX_CONNS) return -1;
+    if (ss->total_size != total || ss->num_segs < 1 || ss->num_segs > MAX_CONNS) return -1;
     return 0;
 }
 
-static void seg_state_save(int id, const SegState *ss) {
-    char path[MAX_PATH_LEN];
-    seg_state_path(id, path, sizeof(path));
-    write_file_atomic(path, (const char *)ss, sizeof(*ss));
+static void seg_save(int id, const SegState *ss) {
+    char p[MAX_PATH_LEN];
+    seg_state_path(id, p, sizeof(p));
+    write_file_atomic(p, (const char *)ss, sizeof(*ss));
 }
 
-static void seg_state_remove(int id) {
-    char path[MAX_PATH_LEN];
-    seg_state_path(id, path, sizeof(path));
-    unlink(path);
+static void seg_rm(int id) {
+    char p[MAX_PATH_LEN];
+    seg_state_path(id, p, sizeof(p));
+    unlink(p);
 }
 
-/* Shared context for a multi-connection download */
 typedef struct {
     int             dl_id;
-    int             tmpl;
     int             fd;
+    bool            insecure;
+    bool            ranges;
     char            url[MAX_URL_LEN];
     char            referer[MAX_REFERER_LEN];
     SegState        seg;
     pthread_mutex_t write_mtx;
-    volatile int    any_error;
-    char            first_err[MAX_ERR_LEN];
-    volatile int    running_workers;
-} MultiCtx;
+    volatile int    running;
+    volatile int    any_err;
+    char            err[MAX_ERR_LEN];
+} DlCtx;
 
 typedef struct {
-    MultiCtx *ctx;
-    int       widx;
-} WorkerArg;
+    DlCtx *ctx;
+    int    wi;
+} WArg;
 
-static void *segment_worker(void *arg) {
-    WorkerArg *wa = (WorkerArg *)arg;
-    MultiCtx *ctx = wa->ctx;
-    int wi = wa->widx;
+static bool write_all_at(DlCtx *ctx, const unsigned char *buf, size_t len, int64_t off) {
+    pthread_mutex_lock(&ctx->write_mtx);
+    size_t w = 0;
+    while (w < len) {
+        lseek(ctx->fd, (off_t)(off + (int64_t)w), SEEK_SET);
+        ssize_t n = write(ctx->fd, buf + w, len - w);
+        if (n <= 0) {
+            if (!ctx->any_err) {
+                ctx->any_err = 1;
+                snprintf(ctx->err, sizeof(ctx->err), "Erro ao gravar no disco (errno %d).", errno);
+            }
+            pthread_mutex_unlock(&ctx->write_mtx);
+            return false;
+        }
+        w += (size_t)n;
+    }
+    pthread_mutex_unlock(&ctx->write_mtx);
+    return true;
+}
+
+static void *dl_worker(void *arg) {
+    WArg *wa = (WArg *)arg;
+    DlCtx *ctx = wa->ctx;
+    int wi = wa->wi;
     free(wa);
+
+    unsigned char *buf = (unsigned char *)malloc(WRITE_BUF_SIZE);
+    if (!buf) {
+        pthread_mutex_lock(&ctx->write_mtx);
+        ctx->running--;
+        if (!ctx->any_err) { ctx->any_err = 1; strcpy(ctx->err, "Sem memoria para buffer."); }
+        pthread_mutex_unlock(&ctx->write_mtx);
+        return NULL;
+    }
 
     int64_t cur = ctx->seg.start[wi] + ctx->seg.done[wi];
     int64_t end = ctx->seg.end[wi];
-    if (cur > end) {
-        goto done_worker;
-    }
+    int fails = 0;
 
-    unsigned char *flush_buf = (unsigned char *)malloc(SEG_FLUSH_SIZE);
-    unsigned char *recv_buf = (unsigned char *)malloc(RECV_CHUNK_SIZE);
-    if (!flush_buf || !recv_buf) {
-        free(flush_buf);
-        free(recv_buf);
-        pthread_mutex_lock(&ctx->write_mtx);
-        if (!ctx->any_error) {
-            ctx->any_error = 1;
-            strcpy(ctx->first_err, "Memoria insuficiente para worker de download.");
-        }
-        pthread_mutex_unlock(&ctx->write_mtx);
-        goto done_worker;
-    }
-
-    int retries = 0;
-    while (cur <= end && g_running && !ctx->any_error) {
+    while ((end < 0 || cur <= end) && g_running && !ctx->any_err) {
         pthread_mutex_lock(&g_mutex);
-        int idx = find_item_idx_locked(ctx->dl_id);
+        int idx = find_idx(ctx->dl_id);
         int stop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
+        int *slot = (idx >= 0) ? (int *)&g_items[idx].worker_reqs[wi] : NULL;
         pthread_mutex_unlock(&g_mutex);
         if (stop) break;
 
-        pthread_mutex_lock(&g_http2_alloc_mtx);
-        int req = sceHttp2CreateRequestWithURL(ctx->tmpl, "GET", ctx->url, 0);
-        pthread_mutex_unlock(&g_http2_alloc_mtx);
-        if (req < 0) {
-            if (++retries > 3) break;
-            usleep(400 * 1000);
-            continue;
+        char range[96] = "";
+        if (ctx->ranges) {
+            if (end >= 0) snprintf(range, sizeof(range), "bytes=%lld-%lld", (long long)cur, (long long)end);
+            else if (cur > 0) snprintf(range, sizeof(range), "bytes=%lld-", (long long)cur);
         }
-        if (ctx->referer[0]) {
-            sceHttp2AddRequestHeader(req, "Referer", ctx->referer, SCE_HTTP2_HEADER_OVERWRITE);
-        }
-        sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
-        char rhdr[96];
-        snprintf(rhdr, sizeof(rhdr), "bytes=%lld-%lld", (long long)cur, (long long)end);
-        sceHttp2AddRequestHeader(req, "Range", rhdr, SCE_HTTP2_HEADER_OVERWRITE);
 
-        pthread_mutex_lock(&g_mutex);
-        idx = find_item_idx_locked(ctx->dl_id);
-        if (idx >= 0) g_items[idx].worker_reqs[wi] = req;
-        pthread_mutex_unlock(&g_mutex);
-
-        int sr = sceHttp2SendRequest(req, NULL, 0);
-        int status = 0;
-        if (sr < 0 || sceHttp2GetStatusCode(req, &status) < 0 || (status != 206 && status != 200)) {
+        int ec = 0;
+        HttpHandle *h = http_open_follow(ctx->url, "GET", range[0] ? range : NULL,
+                                         ctx->referer, NULL, NULL, NULL, 0,
+                                         ctx->insecure, NULL, 0, &ec, slot);
+        if (!h || (h->status != 200 && h->status != 206)) {
+            int st = h ? h->status : 0;
+            if (slot) {
+                pthread_mutex_lock(&g_mutex);
+                *slot = -1;
+                pthread_mutex_unlock(&g_mutex);
+            }
+            if (h) http_close(h);
             pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(ctx->dl_id);
-            if (idx >= 0) g_items[idx].worker_reqs[wi] = -1;
-            int user_stop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
+            idx = find_idx(ctx->dl_id);
+            int ustop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
             pthread_mutex_unlock(&g_mutex);
-            sceHttp2DeleteRequest(req);
-            if (user_stop || !g_running) break;
-            if (++retries > 4) {
+            if (ustop || !g_running) break;
+            if (++fails >= 6) {
                 pthread_mutex_lock(&ctx->write_mtx);
-                if (!ctx->any_error) {
-                    ctx->any_error = 1;
-                    snprintf(ctx->first_err, sizeof(ctx->first_err),
-                             "Worker %d falhou (HTTP %d, sr=0x%08x).", wi, status, (unsigned)sr);
+                if (!ctx->any_err) {
+                    ctx->any_err = 1;
+                    snprintf(ctx->err, sizeof(ctx->err), "Conexao %d falhou (HTTP %d, 0x%08x).", wi + 1, st, (unsigned)ec);
                 }
                 pthread_mutex_unlock(&ctx->write_mtx);
                 break;
@@ -789,516 +994,94 @@ static void *segment_worker(void *arg) {
             continue;
         }
 
-        retries = 0;
-        size_t buf_used = 0;
-        int64_t buf_off = cur;
-        bool seg_err = false;
-
-        while (cur <= end && g_running && !ctx->any_error) {
+        size_t fill = 0;
+        int64_t at = cur;
+        int64_t got = 0;
+        while (g_running && !ctx->any_err && (end < 0 || cur <= end)) {
             pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(ctx->dl_id);
+            idx = find_idx(ctx->dl_id);
             stop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
             pthread_mutex_unlock(&g_mutex);
             if (stop) break;
 
-            int64_t want = end - cur + 1;
-            if (want > RECV_CHUNK_SIZE) want = RECV_CHUNK_SIZE;
-            int n = sceHttp2ReadData(req, recv_buf, (size_t)want);
-            if (n <= 0) {
-                if (n < 0) seg_err = true;
-                break;
+            size_t room = WRITE_BUF_SIZE - fill;
+            if (end >= 0 && (int64_t)room > (end - cur + 1)) room = (size_t)(end - cur + 1);
+            int n = sceHttpReadData(h->req, buf + fill, room);
+            if (n > 0) {
+                fill += (size_t)n;
+                cur += (int64_t)n;
+                got += (int64_t)n;
             }
-            if (buf_used + (size_t)n > SEG_FLUSH_SIZE) {
-                /* Single mutex-serialized 1 MB burst write (friendly to USB/exFAT & SSD) */
-                pthread_mutex_lock(&ctx->write_mtx);
-                size_t w = 0;
-                while (w < buf_used) {
-                    lseek(ctx->fd, (off_t)(buf_off + (int64_t)w), SEEK_SET);
-                    ssize_t wn = write(ctx->fd, flush_buf + w, buf_used - w);
-                    if (wn <= 0) {
-                        ctx->any_error = 1;
-                        snprintf(ctx->first_err, sizeof(ctx->first_err),
-                                 "Erro de escrita em disco (errno %d).", errno);
-                        break;
-                    }
-                    w += (size_t)wn;
+            if (fill == WRITE_BUF_SIZE || n <= 0) {
+                if (fill > 0) {
+                    if (!write_all_at(ctx, buf, fill, at)) break;
+                    pthread_mutex_lock(&ctx->write_mtx);
+                    ctx->seg.done[wi] += (int64_t)fill;
+                    pthread_mutex_unlock(&ctx->write_mtx);
+                    at += (int64_t)fill;
+                    fill = 0;
                 }
-                if (!ctx->any_error) {
-                    ctx->seg.done[wi] += (int64_t)buf_used;
-                }
-                pthread_mutex_unlock(&ctx->write_mtx);
-                if (ctx->any_error) break;
-                buf_off += (int64_t)buf_used;
-                buf_used = 0;
+                if (n <= 0) break;
             }
-            memcpy(flush_buf + buf_used, recv_buf, (size_t)n);
-            buf_used += (size_t)n;
-            cur += (int64_t)n;
         }
 
-        /* Flush remaining bytes */
-        if (buf_used > 0 && !ctx->any_error) {
+        if (slot) {
+            pthread_mutex_lock(&g_mutex);
+            *slot = -1;
+            pthread_mutex_unlock(&g_mutex);
+        }
+        http_close(h);
+
+        if (end < 0 && got >= 0) break; /* unknown-size stream finished */
+        if (got > 0) fails = 0;
+        if (cur <= end && !stop && g_running && !ctx->any_err && ++fails >= 6) {
             pthread_mutex_lock(&ctx->write_mtx);
-            size_t w = 0;
-            while (w < buf_used) {
-                lseek(ctx->fd, (off_t)(buf_off + (int64_t)w), SEEK_SET);
-                ssize_t wn = write(ctx->fd, flush_buf + w, buf_used - w);
-                if (wn <= 0) {
-                    ctx->any_error = 1;
-                    snprintf(ctx->first_err, sizeof(ctx->first_err),
-                             "Erro de escrita em disco (errno %d).", errno);
-                    break;
-                }
-                w += (size_t)wn;
-            }
-            if (!ctx->any_error) {
-                ctx->seg.done[wi] += (int64_t)buf_used;
+            if (!ctx->any_err) {
+                ctx->any_err = 1;
+                snprintf(ctx->err, sizeof(ctx->err), "Conexao %d interrompida apos varias tentativas.", wi + 1);
             }
             pthread_mutex_unlock(&ctx->write_mtx);
-        }
-
-        pthread_mutex_lock(&g_mutex);
-        idx = find_item_idx_locked(ctx->dl_id);
-        if (idx >= 0) g_items[idx].worker_reqs[wi] = -1;
-        pthread_mutex_unlock(&g_mutex);
-
-        sceHttp2DeleteRequest(req);
-
-        if (seg_err && !ctx->any_error && cur <= end) {
-            if (++retries > 4) {
-                pthread_mutex_lock(&ctx->write_mtx);
-                if (!ctx->any_error) {
-                    ctx->any_error = 1;
-                    snprintf(ctx->first_err, sizeof(ctx->first_err),
-                             "Worker %d perdeu a conexao apos varias tentativas.", wi);
-                }
-                pthread_mutex_unlock(&ctx->write_mtx);
-                break;
-            }
-            usleep(500 * 1000);
+            break;
         }
     }
 
-    free(flush_buf);
-    free(recv_buf);
-
-done_worker:
+    free(buf);
     pthread_mutex_lock(&ctx->write_mtx);
-    ctx->running_workers--;
+    ctx->running--;
     pthread_mutex_unlock(&ctx->write_mtx);
     return NULL;
 }
 
-static void strip_url_fragment(char *url) {
-    char *hash = strchr(url, '#');
-    if (hash) *hash = '\0';
-}
-
-int engine_http_get_text(const char *url, const char *auth_bearer,
-                         char *out_buf, size_t out_sz, int *out_status) {
-    if (out_status) *out_status = 0;
-    if (out_buf && out_sz > 0) out_buf[0] = '\0';
-    int tmpl = create_http_template(true);
-    if (tmpl < 0) return -1;
-    int req = sceHttp2CreateRequestWithURL(tmpl, "GET", url, 0);
-    if (req < 0) { sceHttp2DeleteTemplate(tmpl); return -2; }
-    if (auth_bearer && auth_bearer[0]) {
-        char hdr[320];
-        snprintf(hdr, sizeof(hdr), "Bearer %s", auth_bearer);
-        sceHttp2AddRequestHeader(req, "Authorization", hdr, SCE_HTTP2_HEADER_OVERWRITE);
-    }
-    sceHttp2AddRequestHeader(req, "Accept", "application/json", SCE_HTTP2_HEADER_OVERWRITE);
-    int sr = sceHttp2SendRequest(req, NULL, 0);
-    if (sr < 0) {
-        sceHttp2DeleteRequest(req);
-        sceHttp2DeleteTemplate(tmpl);
-        return sr;
-    }
-    int st = 0;
-    sceHttp2GetStatusCode(req, &st);
-    if (out_status) *out_status = st;
-    size_t pos = 0;
-    while (pos + 1 < out_sz) {
-        int n = sceHttp2ReadData(req, out_buf + pos, out_sz - 1 - pos);
-        if (n <= 0) break;
-        pos += (size_t)n;
-    }
-    out_buf[pos] = '\0';
-    sceHttp2DeleteRequest(req);
-    sceHttp2DeleteTemplate(tmpl);
-    return 0;
-}
-
-int engine_http_post_form(const char *url, const char *auth_bearer,
-                          const char *content_type, const char *body,
-                          char *out_buf, size_t out_sz, int *out_status) {
-    if (out_status) *out_status = 0;
-    if (out_buf && out_sz > 0) out_buf[0] = '\0';
-    int tmpl = create_http_template(true);
-    if (tmpl < 0) return -1;
-    size_t blen = body ? strlen(body) : 0;
-    int req = sceHttp2CreateRequestWithURL(tmpl, "POST", url, blen);
-    if (req < 0) { sceHttp2DeleteTemplate(tmpl); return -2; }
-    if (auth_bearer && auth_bearer[0]) {
-        char hdr[320];
-        snprintf(hdr, sizeof(hdr), "Bearer %s", auth_bearer);
-        sceHttp2AddRequestHeader(req, "Authorization", hdr, SCE_HTTP2_HEADER_OVERWRITE);
-    }
-    if (content_type && content_type[0]) {
-        sceHttp2AddRequestHeader(req, "Content-Type", content_type, SCE_HTTP2_HEADER_OVERWRITE);
-    }
-    sceHttp2AddRequestHeader(req, "Accept", "application/json", SCE_HTTP2_HEADER_OVERWRITE);
-    int sr = sceHttp2SendRequest(req, body, blen);
-    if (sr < 0) {
-        sceHttp2DeleteRequest(req);
-        sceHttp2DeleteTemplate(tmpl);
-        return sr;
-    }
-    int st = 0;
-    sceHttp2GetStatusCode(req, &st);
-    if (out_status) *out_status = st;
-    size_t pos = 0;
-    while (pos + 1 < out_sz) {
-        int n = sceHttp2ReadData(req, out_buf + pos, out_sz - 1 - pos);
-        if (n <= 0) break;
-        pos += (size_t)n;
-    }
-    out_buf[pos] = '\0';
-    sceHttp2DeleteRequest(req);
-    sceHttp2DeleteTemplate(tmpl);
-    return 0;
-}
-
-bool engine_probe_is_file(const char *url, int *out_status, int64_t *out_size) {
-    if (out_status) *out_status = 0;
-    if (out_size) *out_size = -1;
-    char clean[MAX_URL_LEN];
-    strncpy(clean, url, sizeof(clean) - 1);
-    clean[sizeof(clean) - 1] = '\0';
-    strip_url_fragment(clean);
-
-    int tmpl = create_http_template(true);
-    if (tmpl < 0) return false;
-    int req = sceHttp2CreateRequestWithURL(tmpl, "GET", clean, 0);
-    if (req < 0) { sceHttp2DeleteTemplate(tmpl); return false; }
-    sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
-    /* Do NOT send Range: bytes=0-0 here: Content-Length would be 1 byte instead of real file size.
-     * Reading only 256 bytes and deleting the request checks both HTML and full Content-Length! */
-
-    int sr = sceHttp2SendRequest(req, NULL, 0);
-    int st = 0;
-    if (sr < 0 || sceHttp2GetStatusCode(req, &st) < 0) {
-        sceHttp2DeleteRequest(req);
-        sceHttp2DeleteTemplate(tmpl);
-        return false;
-    }
-    if (out_status) *out_status = st;
-    if (st != 200 && st != 206) {
-        sceHttp2DeleteRequest(req);
-        sceHttp2DeleteTemplate(tmpl);
-        return false;
-    }
-    int cl_res = -1;
-    uint64_t cl_val = 0;
-    if (sceHttp2GetResponseContentLength(req, &cl_res, &cl_val) == 0 && cl_res == SCE_HTTP2_CONTENTLEN_EXIST) {
-        if (out_size) *out_size = (int64_t)cl_val;
-    }
-    char sniff[256];
-    int sn = sceHttp2ReadData(req, sniff, sizeof(sniff) - 1);
-    bool is_html = false;
-    if (sn > 0) {
-        sniff[sn] = '\0';
-        if (strcasestr(sniff, "<!doctype html") || strcasestr(sniff, "<html")) {
-            is_html = true;
-        }
-    }
-    sceHttp2DeleteRequest(req);
-    sceHttp2DeleteTemplate(tmpl);
-    return !is_html;
-}
-
-static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *referer,
-                      int64_t *out_size, bool *out_ranges,
-                      char *out_ct, size_t ct_sz,
-                      char *out_cd, size_t cd_sz,
-                      char *out_etag, size_t etag_sz,
-                      char *out_err, size_t err_sz) {
-    *out_size = -1;
-    *out_ranges = false;
-    out_ct[0] = out_cd[0] = out_etag[0] = out_err[0] = '\0';
-
-    strip_url_fragment(url);
-    for (int hop = 0; hop < MAX_REDIR_HOPS; hop++) {
-        pthread_mutex_lock(&g_mutex);
-        int idx = find_item_idx_locked(id);
-        int stop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
-        pthread_mutex_unlock(&g_mutex);
-        if (stop) return false;
-
-        log_msg("probe", "#%d hop %d -> %s", id, hop + 1, url);
-        int req = sceHttp2CreateRequestWithURL(tmpl, "GET", url, 0);
-        if (req < 0) {
-            snprintf(out_err, err_sz, "Falha ao criar requisicao (0x%08x).", (unsigned)req);
-            return false;
-        }
-        if (referer[0]) {
-            sceHttp2AddRequestHeader(req, "Referer", referer, SCE_HTTP2_HEADER_OVERWRITE);
-        }
-        sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
-        /* Do NOT send Range: bytes=0-0 here: Content-Length would be 1 byte instead of real file size! */
-
-        pthread_mutex_lock(&g_mutex);
-        idx = find_item_idx_locked(id);
-        if (idx >= 0) g_items[idx].active_req_id = req;
-        pthread_mutex_unlock(&g_mutex);
-
-        int sr = sceHttp2SendRequest(req, NULL, 0);
-        int status = 0;
-        if (sr < 0 || sceHttp2GetStatusCode(req, &status) < 0) {
-            pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
-            if (idx >= 0) g_items[idx].active_req_id = -1;
-            int user_stop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
-            pthread_mutex_unlock(&g_mutex);
-            sceHttp2DeleteRequest(req);
-            if (!user_stop) {
-                if ((unsigned)sr == 0x8095f00cU) {
-                    snprintf(out_err, err_sz, "Certificado SSL nao confiado pelo PS5 (0x8095f00c). Use link direto HTTP/CDN ou Debrid.");
-                } else {
-                    snprintf(out_err, err_sz, "Erro de rede/SSL ao consultar link (0x%08x).", (unsigned)sr);
-                }
-            }
-            return false;
-        }
-
-        log_msg("probe", "#%d HTTP %d", id, status);
-        raise_rcvbuf();
-        if (status != 200 && status != 206) {
-            pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
-            if (idx >= 0) g_items[idx].active_req_id = -1;
-            pthread_mutex_unlock(&g_mutex);
-            sceHttp2DeleteRequest(req);
-            snprintf(out_err, err_sz, "Servidor respondeu HTTP %d.", status);
-            return false;
-        }
-
-        *out_ranges = (status == 206);
-        int cl_res = -1;
-        uint64_t cl_val = 0;
-        if (sceHttp2GetResponseContentLength(req, &cl_res, &cl_val) == 0 && cl_res == SCE_HTTP2_CONTENTLEN_EXIST) {
-            *out_size = (int64_t)cl_val;
-        }
-        /* Read up to 256 bytes to detect HTML pages without calling GetAllResponseHeaders */
-        char sniff[256];
-        int sn = sceHttp2ReadData(req, sniff, sizeof(sniff) - 1);
-        if (sn > 0) {
-            sniff[sn] = '\0';
-            if (strcasestr(sniff, "<!doctype html") || strcasestr(sniff, "<html")) {
-                pthread_mutex_lock(&g_mutex);
-                idx = find_item_idx_locked(id);
-                if (idx >= 0) g_items[idx].active_req_id = -1;
-                pthread_mutex_unlock(&g_mutex);
-                sceHttp2DeleteRequest(req);
-                snprintf(out_err, err_sz, "Pagina HTML detectada — abrindo navegador do PS5 para capturar o link direto.");
-                catch_start(id, url);
-                return false;
-            }
-        }
-
-        pthread_mutex_lock(&g_mutex);
-        idx = find_item_idx_locked(id);
-        if (idx >= 0) g_items[idx].active_req_id = -1;
-        pthread_mutex_unlock(&g_mutex);
-        sceHttp2DeleteRequest(req);
-        return true;
-    }
-
-    snprintf(out_err, err_sz, "Muitos redirecionamentos HTTP.");
-    return false;
-}
-
-static void run_download_single(int id, int tmpl, const char *url, const char *dir,
-                                const char *name, const char *referer,
-                                int64_t total_size, bool accept_ranges) {
-    char final_path[MAX_PATH_LEN + MAX_NAME_LEN + 8];
-    char part_path[MAX_PATH_LEN + MAX_NAME_LEN + 16];
-    snprintf(final_path, sizeof(final_path), "%s/%s", dir, name);
-    snprintf(part_path, sizeof(part_path), "%s.flowpart", final_path);
-
-    int64_t resume_offset = 0;
-    struct stat st;
-    if (accept_ranges && stat(part_path, &st) == 0 && st.st_size > 0) {
-        resume_offset = (int64_t)st.st_size;
-    }
-
-    int req = sceHttp2CreateRequestWithURL(tmpl, "GET", url, 0);
-    if (req < 0) {
-        set_item_error(id, "Falha ao criar requisicao.");
-        return;
-    }
-    if (referer[0]) sceHttp2AddRequestHeader(req, "Referer", referer, SCE_HTTP2_HEADER_OVERWRITE);
-    sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
-    if (resume_offset > 0) {
-        char rhdr[64];
-        snprintf(rhdr, sizeof(rhdr), "bytes=%lld-", (long long)resume_offset);
-        sceHttp2AddRequestHeader(req, "Range", rhdr, SCE_HTTP2_HEADER_OVERWRITE);
-    }
-
+static void fail_item(int id, const char *msg) {
+    char nm[MAX_NAME_LEN] = "";
     pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
+    int idx = find_idx(id);
     if (idx >= 0) {
-        g_items[idx].active_req_id = req;
-        g_items[idx].active_conns = 1;
-        g_items[idx].state = DL_STATE_DOWNLOADING;
+        g_items[idx].state = DL_STATE_ERROR;
+        g_items[idx].speed_bps = 0;
+        g_items[idx].active_conns = 0;
+        init_item_reqs(&g_items[idx]);
+        strncpy(g_items[idx].error, msg, sizeof(g_items[idx].error) - 1);
+        strncpy(nm, g_items[idx].name, sizeof(nm) - 1);
+        g_items[idx].updated_at = now_epoch_sec();
         queue_save_locked();
-        ps5_notify("FlowDL: baixando", g_items[idx].name);
     }
     pthread_mutex_unlock(&g_mutex);
-
-    int status = 0;
-    if (sceHttp2SendRequest(req, NULL, 0) < 0 || sceHttp2GetStatusCode(req, &status) < 0 || (status != 200 && status != 206)) {
-        pthread_mutex_lock(&g_mutex);
-        idx = find_item_idx_locked(id);
-        int ustop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
-        if (idx >= 0) g_items[idx].active_req_id = -1;
-        pthread_mutex_unlock(&g_mutex);
-        sceHttp2DeleteRequest(req);
-        if (!ustop) {
-            char em[128];
-            snprintf(em, sizeof(em), "Servidor respondeu HTTP %d.", status);
-            set_item_error(id, em);
-        }
-        return;
-    }
-    if (status == 200 && resume_offset > 0) resume_offset = 0;
-
-    int fd = open(part_path, O_WRONLY | O_CREAT | (resume_offset > 0 ? 0 : O_TRUNC), 0666);
-    if (fd < 0) {
-        sceHttp2DeleteRequest(req);
-        char em[128];
-        snprintf(em, sizeof(em), "Erro ao abrir arquivo em %s (errno %d).", dir, errno);
-        set_item_error(id, em);
-        return;
-    }
-    if (resume_offset > 0) lseek(fd, (off_t)resume_offset, SEEK_SET);
-
-    unsigned char *io_buf = (unsigned char *)malloc(IO_BUF_SIZE);
-    unsigned char *recv_buf = (unsigned char *)malloc(RECV_CHUNK_SIZE);
-    size_t io_used = 0;
-    int64_t total_written = resume_offset;
-    uint64_t t_last_speed = now_mono_ms();
-    int64_t bytes_since = 0;
-    bool write_failed = false;
-
-    for (;;) {
-        pthread_mutex_lock(&g_mutex);
-        idx = find_item_idx_locked(id);
-        int stop = (idx < 0 || g_items[idx].pause_req || g_items[idx].cancel_req);
-        pthread_mutex_unlock(&g_mutex);
-        if (stop || !g_running) break;
-
-        int n = sceHttp2ReadData(req, recv_buf, RECV_CHUNK_SIZE);
-        if (n <= 0) break;
-
-        if (io_used + (size_t)n > IO_BUF_SIZE) {
-            size_t w = 0;
-            while (w < io_used) {
-                ssize_t wn = write(fd, io_buf + w, io_used - w);
-                if (wn <= 0) { write_failed = true; break; }
-                w += (size_t)wn;
-            }
-            if (write_failed) {
-                set_item_error(id, "Erro de escrita em disco.");
-                break;
-            }
-            total_written += (int64_t)io_used;
-            io_used = 0;
-        }
-        memcpy(io_buf + io_used, recv_buf, (size_t)n);
-        io_used += (size_t)n;
-        bytes_since += (int64_t)n;
-
-        uint64_t now = now_mono_ms();
-        if (now - t_last_speed >= 500) {
-            double spd = (double)bytes_since / ((double)(now - t_last_speed) / 1000.0);
-            pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
-            if (idx >= 0) {
-                g_items[idx].downloaded = total_written + (int64_t)io_used;
-                g_items[idx].speed_bps = spd;
-                g_items[idx].updated_at = now_epoch_sec();
-            }
-            pthread_mutex_unlock(&g_mutex);
-            bytes_since = 0;
-            t_last_speed = now;
-        }
-    }
-
-    if (!write_failed && io_used > 0) {
-        size_t w = 0;
-        while (w < io_used) {
-            ssize_t wn = write(fd, io_buf + w, io_used - w);
-            if (wn <= 0) { write_failed = true; break; }
-            w += (size_t)wn;
-        }
-        if (!write_failed) total_written += (int64_t)io_used;
-    }
-    fsync(fd);
-    close(fd);
-    free(io_buf);
-    free(recv_buf);
-    sceHttp2DeleteRequest(req);
-
-    pthread_mutex_lock(&g_mutex);
-    idx = find_item_idx_locked(id);
-    if (idx >= 0) {
-        DownloadItem *it = &g_items[idx];
-        it->active_req_id = -1;
-        it->active_conns = 0;
-        it->speed_bps = 0;
-        it->downloaded = total_written;
-        it->updated_at = now_epoch_sec();
-        if (it->cancel_req) {
-            if (it->delete_file_req) unlink(part_path);
-            for (int i = idx; i < g_item_count - 1; i++) g_items[i] = g_items[i + 1];
-            g_item_count--;
-            queue_save_locked();
-        } else if (it->pause_req || !g_running) {
-            it->state = DL_STATE_PAUSED;
-            it->pause_req = 0;
-            queue_save_locked();
-        } else if (!write_failed && (total_size < 0 || total_written >= total_size)) {
-            if (rename(part_path, final_path) == 0) {
-                it->state = DL_STATE_DONE;
-                if (it->total_size < 0) it->total_size = total_written;
-                queue_save_locked();
-                ps5_notify("FlowDL: concluido", it->name);
-            } else {
-                it->state = DL_STATE_ERROR;
-                snprintf(it->error, sizeof(it->error), "Falha ao renomear arquivo final.");
-                queue_save_locked();
-            }
-        }
-    }
-    pthread_mutex_unlock(&g_mutex);
+    if (nm[0]) ps5_notify("FlowDL: erro no download", nm);
+    log_msg("dl", "#%d ERROR: %s", id, msg);
 }
 
-static void run_download_item(int id) {
-    char url[MAX_URL_LEN], dir[MAX_PATH_LEN], name[MAX_NAME_LEN], referer[MAX_REFERER_LEN];
+static void run_download(int id) {
+    char url[MAX_URL_LEN], final_url[MAX_URL_LEN], dir[MAX_PATH_LEN], name[MAX_NAME_LEN], referer[MAX_REFERER_LEN];
     bool insecure = true;
-    int req_conns = 0;
+    int req_conns = 0, def_int = 16, def_usb = 8;
 
     pthread_mutex_lock(&g_mutex);
-    int idx = find_item_idx_locked(id);
-    if (idx < 0) {
-        pthread_mutex_unlock(&g_mutex);
-        return;
-    }
+    int idx = find_idx(id);
+    if (idx < 0) { pthread_mutex_unlock(&g_mutex); return; }
     DownloadItem *it = &g_items[idx];
     it->state = DL_STATE_PROBING;
-    it->pause_req = 0;
-    it->cancel_req = 0;
+    it->pause_req = it->cancel_req = 0;
     it->error[0] = '\0';
     it->is_usb = is_usb_path(it->dir);
     strncpy(url, it->resolved_url[0] ? it->resolved_url : it->url, sizeof(url) - 1);
@@ -1306,50 +1089,64 @@ static void run_download_item(int id) {
     strncpy(dir, it->dir, sizeof(dir) - 1);
     strncpy(name, it->name, sizeof(name) - 1);
     strncpy(referer, it->referer, sizeof(referer) - 1);
-    insecure = it->insecure;
+    insecure = it->insecure || g_settings.default_insecure;
     req_conns = it->requested_conns;
-    int def_int = g_settings.default_conns_internal;
-    int def_usb = g_settings.default_conns_usb;
+    def_int = g_settings.default_conns_internal;
+    def_usb = g_settings.default_conns_usb;
     pthread_mutex_unlock(&g_mutex);
 
+    strip_fragment(url);
     ensure_dir_recursive(dir);
 
-    int tmpl = create_http_template(insecure);
-    if (tmpl < 0) {
-        set_item_error(id, "Falha ao criar template HTTP no PS5.");
+    log_msg("probe", "#%d -> %s", id, url);
+    int ec = 0;
+    HttpHandle *ph = http_open_follow(url, "GET", "bytes=0-0", referer, NULL, NULL, NULL, 0,
+                                      insecure, final_url, sizeof(final_url), &ec, NULL);
+    if (!ph) {
+        char em[192];
+        snprintf(em, sizeof(em), "Erro de rede/SSL ao consultar link (0x%08x).", (unsigned)ec);
+        fail_item(id, em);
         return;
+    }
+    if (ph->status != 200 && ph->status != 206) {
+        char em[128];
+        snprintf(em, sizeof(em), "Servidor respondeu HTTP %d.", ph->status);
+        http_close(ph);
+        fail_item(id, em);
+        return;
+    }
+
+    char ct[128] = "", cd[512] = "", cr[128] = "", cl[64] = "", etag[128] = "";
+    get_hdr(ph->hdrs, ph->hdr_len, "Content-Type", ct, sizeof(ct));
+    get_hdr(ph->hdrs, ph->hdr_len, "Content-Disposition", cd, sizeof(cd));
+    get_hdr(ph->hdrs, ph->hdr_len, "Content-Range", cr, sizeof(cr));
+    get_hdr(ph->hdrs, ph->hdr_len, "Content-Length", cl, sizeof(cl));
+    get_hdr(ph->hdrs, ph->hdr_len, "ETag", etag, sizeof(etag));
+
+    bool is_page = (strncasecmp(ct, "text/html", 9) == 0 ||
+                    strncasecmp(ct, "application/xhtml", 17) == 0);
+    char cd_name[MAX_NAME_LEN];
+    extract_filename_from_cd(cd, cd_name, sizeof(cd_name));
+    if (is_page && cd_name[0] && !strstr(cd_name, ".htm")) is_page = false;
+    if (!is_page && ph->status == 200) {
+        char sniff[256];
+        int sn = sceHttpReadData(ph->req, sniff, sizeof(sniff) - 1);
+        if (sn > 0 && looks_like_html_body(sniff, (size_t)sn)) is_page = true;
     }
 
     int64_t total_size = -1;
-    bool accept_ranges = false;
-    char ct[128], cd[512], etag[128], perr[MAX_ERR_LEN];
+    bool ranges = (ph->status == 206 && parse_content_range(cr, &total_size));
+    if (!ranges && cl[0]) total_size = strtoll(cl, NULL, 10);
+    log_msg("probe", "#%d HTTP %d size=%lld ranges=%s ct=%s",
+            id, ph->status, (long long)total_size, ranges ? "yes" : "no", ct);
+    http_close(ph);
 
-    if (!probe_url(id, tmpl, url, sizeof(url), referer,
-                   &total_size, &accept_ranges,
-                   ct, sizeof(ct), cd, sizeof(cd), etag, sizeof(etag),
-                   perr, sizeof(perr))) {
-        sceHttp2DeleteTemplate(tmpl);
-        if (perr[0]) set_item_error(id, perr);
-        else {
-            pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
-            if (idx >= 0) {
-                if (g_items[idx].cancel_req) {
-                    for (int i = idx; i < g_item_count - 1; i++) g_items[i] = g_items[i + 1];
-                    g_item_count--;
-                } else {
-                    g_items[idx].state = DL_STATE_PAUSED;
-                    g_items[idx].pause_req = 0;
-                }
-                queue_save_locked();
-            }
-            pthread_mutex_unlock(&g_mutex);
-        }
+    if (is_page) {
+        fail_item(id, "Pagina HTML detectada — abrindo navegador do PS5 para capturar o link direto.");
+        catch_start(id, url);
         return;
     }
 
-    char cd_name[MAX_NAME_LEN];
-    extract_filename_from_cd(cd, cd_name, sizeof(cd_name));
     if (cd_name[0] && (strncmp(name, "flowdl_", 7) == 0 || strchr(name, '.') == NULL)) {
         strncpy(name, cd_name, sizeof(name) - 1);
         name[sizeof(name) - 1] = '\0';
@@ -1357,228 +1154,199 @@ static void run_download_item(int id) {
 
     int64_t disk_free = 0;
     if (total_size > 0 && get_disk_space(dir, NULL, &disk_free) == 0 && total_size > disk_free) {
-        sceHttp2DeleteTemplate(tmpl);
-        char em[160];
-        snprintf(em, sizeof(em), "Espaco insuficiente em %s (livre: %.1f GB).",
-                 dir, (double)disk_free / (1024.0 * 1024.0 * 1024.0));
-        set_item_error(id, em);
+        char em[192];
+        snprintf(em, sizeof(em), "Espaco insuficiente em %s (precisa %.2f GB, livre %.2f GB).",
+                 dir, (double)total_size / (1024.0 * 1024.0 * 1024.0),
+                 (double)disk_free / (1024.0 * 1024.0 * 1024.0));
+        fail_item(id, em);
         return;
     }
 
-    pthread_mutex_lock(&g_mutex);
-    idx = find_item_idx_locked(id);
-    if (idx >= 0) {
-        strncpy(g_items[idx].resolved_url, url, sizeof(g_items[idx].resolved_url) - 1);
-        strncpy(g_items[idx].name, name, sizeof(g_items[idx].name) - 1);
-        strncpy(g_items[idx].content_type, ct, sizeof(g_items[idx].content_type) - 1);
-        strncpy(g_items[idx].etag, etag, sizeof(g_items[idx].etag) - 1);
-        g_items[idx].total_size = total_size;
-        g_items[idx].accept_ranges = accept_ranges;
-        queue_save_locked();
-    }
-    pthread_mutex_unlock(&g_mutex);
-
-    int target_conns = req_conns;
-    if (target_conns <= 0) {
-        target_conns = is_usb_path(dir) ? def_usb : def_int;
-    }
-    if (target_conns > MAX_SAFE_WORKERS) {
-        log_msg("dl", "#%d capping concurrent workers %d -> %d for PS5 kernel stability",
-                id, target_conns, MAX_SAFE_WORKERS);
-        target_conns = MAX_SAFE_WORKERS;
-    }
-    if (!accept_ranges || total_size < (16 * 1024 * 1024) || target_conns <= 1) {
-        run_download_single(id, tmpl, url, dir, name, referer, total_size, accept_ranges);
-        sceHttp2DeleteTemplate(tmpl);
-        return;
-    }
+    int target = req_conns > 0 ? req_conns : (is_usb_path(dir) ? def_usb : def_int);
+    if (target < 1) target = 1;
+    if (target > MAX_CONNS) target = MAX_CONNS;
+    if (!ranges || total_size < MIN_MULTI_BYTES) target = 1;
+    while (target > 1 && total_size / target < (1024 * 1024)) target--;
 
     char final_path[MAX_PATH_LEN + MAX_NAME_LEN + 8];
     char part_path[MAX_PATH_LEN + MAX_NAME_LEN + 16];
     snprintf(final_path, sizeof(final_path), "%s/%s", dir, name);
     snprintf(part_path, sizeof(part_path), "%s.flowpart", final_path);
 
-    MultiCtx *ctx = (MultiCtx *)calloc(1, sizeof(MultiCtx));
-    if (!ctx) {
-        sceHttp2DeleteTemplate(tmpl);
-        set_item_error(id, "Memoria insuficiente.");
-        return;
-    }
+    DlCtx *ctx = (DlCtx *)calloc(1, sizeof(DlCtx));
+    if (!ctx) { fail_item(id, "Sem memoria."); return; }
     ctx->dl_id = id;
-    ctx->tmpl = tmpl;
-    strncpy(ctx->url, url, sizeof(ctx->url) - 1);
+    ctx->insecure = insecure;
+    ctx->ranges = ranges;
+    strncpy(ctx->url, final_url[0] ? final_url : url, sizeof(ctx->url) - 1);
     strncpy(ctx->referer, referer, sizeof(ctx->referer) - 1);
     pthread_mutex_init(&ctx->write_mtx, NULL);
 
-    bool resumed = (seg_state_load(id, &ctx->seg, total_size) == 0);
+    bool resumed = (ranges && total_size > 0 && seg_load(id, &ctx->seg, total_size) == 0);
     if (!resumed) {
         ctx->seg.total_size = total_size;
-        ctx->seg.num_segs = target_conns;
-        int64_t chunk = total_size / target_conns;
-        for (int i = 0; i < target_conns; i++) {
-            ctx->seg.start[i] = (int64_t)i * chunk;
-            ctx->seg.end[i] = (i == target_conns - 1) ? (total_size - 1) : (((int64_t)(i + 1) * chunk) - 1);
-            ctx->seg.done[i] = 0;
+        ctx->seg.num_segs = target;
+        if (ranges && total_size > 0) {
+            int64_t step = total_size / target;
+            for (int i = 0; i < target; i++) {
+                ctx->seg.start[i] = (int64_t)i * step;
+                ctx->seg.end[i] = (i == target - 1) ? (total_size - 1) : ((int64_t)(i + 1) * step - 1);
+                ctx->seg.done[i] = 0;
+            }
+        } else {
+            ctx->seg.start[0] = 0;
+            ctx->seg.end[0] = total_size > 0 ? total_size - 1 : -1;
+            ctx->seg.done[0] = 0;
         }
     }
     int nsegs = ctx->seg.num_segs;
 
-    ctx->fd = open(part_path, O_WRONLY | O_CREAT, 0666);
+    ctx->fd = open(part_path, O_RDWR | O_CREAT | (resumed ? 0 : O_TRUNC), 0666);
     if (ctx->fd < 0) {
         pthread_mutex_destroy(&ctx->write_mtx);
         free(ctx);
-        sceHttp2DeleteTemplate(tmpl);
         char em[160];
-        snprintf(em, sizeof(em), "Erro ao abrir arquivo em %s (errno %d).", dir, errno);
-        set_item_error(id, em);
+        snprintf(em, sizeof(em), "Erro ao criar arquivo em %s (errno %d).", dir, errno);
+        fail_item(id, em);
         return;
     }
 
-    int64_t initial_done = 0;
-    for (int i = 0; i < nsegs; i++) initial_done += ctx->seg.done[i];
+    int64_t init_done = 0;
+    for (int i = 0; i < nsegs; i++) init_done += ctx->seg.done[i];
 
     pthread_mutex_lock(&g_mutex);
-    idx = find_item_idx_locked(id);
+    idx = find_idx(id);
     if (idx >= 0) {
-        g_items[idx].state = DL_STATE_DOWNLOADING;
-        g_items[idx].active_conns = nsegs;
-        g_items[idx].downloaded = initial_done;
-        g_items[idx].has_segments = true;
+        DownloadItem *d = &g_items[idx];
+        strncpy(d->resolved_url, ctx->url, sizeof(d->resolved_url) - 1);
+        strncpy(d->name, name, sizeof(d->name) - 1);
+        strncpy(d->etag, etag, sizeof(d->etag) - 1);
+        d->total_size = total_size;
+        d->accept_ranges = ranges;
+        d->downloaded = init_done;
+        d->active_conns = nsegs;
+        d->state = DL_STATE_DOWNLOADING;
         queue_save_locked();
-        ps5_notify("FlowDL: baixando", g_items[idx].name);
     }
     pthread_mutex_unlock(&g_mutex);
+    ps5_notify("FlowDL: baixando", name);
+    log_msg("dl", "#%d START %d conn(s) -> %s (size=%lld, resumed=%lld)",
+            id, nsegs, final_path, (long long)total_size, (long long)init_done);
 
-    log_msg("dl", "#%d MULTI START (%d conns, %s) -> %s (size=%lld, resumed=%lld)",
-            id, nsegs, is_usb_path(dir) ? "USB-buffered" : "SSD",
-            final_path, (long long)total_size, (long long)initial_done);
-
-    pthread_t threads[MAX_CONNS];
+    pthread_t ths[MAX_CONNS];
     int spawned = 0;
-    ctx->running_workers = nsegs;
+    ctx->running = nsegs;
     for (int i = 0; i < nsegs; i++) {
-        WorkerArg *wa = (WorkerArg *)malloc(sizeof(WorkerArg));
+        WArg *wa = (WArg *)malloc(sizeof(WArg));
         if (!wa) {
             pthread_mutex_lock(&ctx->write_mtx);
-            ctx->running_workers--;
+            ctx->running--;
             pthread_mutex_unlock(&ctx->write_mtx);
             continue;
         }
         wa->ctx = ctx;
-        wa->widx = i;
-        pthread_attr_t wattr;
-        pthread_attr_init(&wattr);
-        pthread_attr_setstacksize(&wattr, 128 * 1024);
-        if (pthread_create(&threads[spawned], &wattr, segment_worker, wa) == 0) {
-            spawned++;
-        } else {
+        wa->wi = i;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 128 * 1024);
+        if (pthread_create(&ths[spawned], &attr, dl_worker, wa) == 0) spawned++;
+        else {
             free(wa);
             pthread_mutex_lock(&ctx->write_mtx);
-            ctx->running_workers--;
+            ctx->running--;
             pthread_mutex_unlock(&ctx->write_mtx);
         }
-        pthread_attr_destroy(&wattr);
+        pthread_attr_destroy(&attr);
     }
 
-    /* Monitor loop for live speed, ETA, and periodic state persistence */
-    uint64_t t_last_speed = now_mono_ms();
-    uint64_t t_last_save = now_mono_ms();
-    int64_t prev_done = initial_done;
-
+    uint64_t t_spd = now_mono_ms(), t_save = t_spd;
+    int64_t prev_done = init_done;
     for (;;) {
         usleep(250 * 1000);
-        int64_t sum_done = 0;
-        int rw = 0;
+        int64_t sum = 0;
+        int alive = 0;
         pthread_mutex_lock(&ctx->write_mtx);
-        for (int i = 0; i < nsegs; i++) sum_done += ctx->seg.done[i];
-        rw = ctx->running_workers;
+        for (int i = 0; i < nsegs; i++) sum += ctx->seg.done[i];
+        alive = ctx->running;
         pthread_mutex_unlock(&ctx->write_mtx);
 
         uint64_t now = now_mono_ms();
-        if (now - t_last_speed >= 500) {
-            double dt = (double)(now - t_last_speed) / 1000.0;
-            double spd = (dt > 0.0 && sum_done >= prev_done) ? ((double)(sum_done - prev_done) / dt) : 0.0;
+        if (now - t_spd >= 500) {
+            double dt = (double)(now - t_spd) / 1000.0;
+            double spd = (dt > 0 && sum >= prev_done) ? (double)(sum - prev_done) / dt : 0.0;
             pthread_mutex_lock(&g_mutex);
-            idx = find_item_idx_locked(id);
+            idx = find_idx(id);
             if (idx >= 0) {
-                g_items[idx].downloaded = sum_done;
+                g_items[idx].downloaded = sum;
                 g_items[idx].speed_bps = spd;
-                g_items[idx].active_conns = rw;
+                g_items[idx].active_conns = alive;
                 g_items[idx].updated_at = now_epoch_sec();
             }
             pthread_mutex_unlock(&g_mutex);
-            prev_done = sum_done;
-            t_last_speed = now;
+            prev_done = sum;
+            t_spd = now;
         }
-        if (now - t_last_save >= 4000) {
-            pthread_mutex_lock(&ctx->write_mtx);
-            seg_state_save(id, &ctx->seg);
-            pthread_mutex_unlock(&ctx->write_mtx);
+        if (now - t_save >= 4000) {
+            seg_save(id, &ctx->seg);
             pthread_mutex_lock(&g_mutex);
             queue_save_locked();
             pthread_mutex_unlock(&g_mutex);
-            t_last_save = now;
+            t_save = now;
         }
-        if (rw <= 0) break;
+        if (alive <= 0) break;
     }
 
-    for (int i = 0; i < spawned; i++) {
-        pthread_join(threads[i], NULL);
-    }
-
+    for (int i = 0; i < spawned; i++) pthread_join(ths[i], NULL);
     fsync(ctx->fd);
     close(ctx->fd);
 
-    int64_t final_done = 0;
-    for (int i = 0; i < nsegs; i++) final_done += ctx->seg.done[i];
-    seg_state_save(id, &ctx->seg);
+    int64_t done_b = 0;
+    for (int i = 0; i < nsegs; i++) done_b += ctx->seg.done[i];
+    seg_save(id, &ctx->seg);
 
     pthread_mutex_lock(&g_mutex);
-    idx = find_item_idx_locked(id);
+    idx = find_idx(id);
     if (idx >= 0) {
-        DownloadItem *it3 = &g_items[idx];
-        init_item_reqs(it3);
-        it3->active_conns = 0;
-        it3->speed_bps = 0;
-        it3->downloaded = final_done;
-        it3->updated_at = now_epoch_sec();
-
-        if (it3->cancel_req) {
-            seg_state_remove(id);
-            if (it3->delete_file_req) unlink(part_path);
+        DownloadItem *d = &g_items[idx];
+        init_item_reqs(d);
+        d->active_conns = 0;
+        d->speed_bps = 0;
+        d->downloaded = done_b;
+        d->updated_at = now_epoch_sec();
+        if (d->cancel_req) {
+            seg_rm(id);
+            if (d->delete_file_req) unlink(part_path);
             for (int i = idx; i < g_item_count - 1; i++) g_items[i] = g_items[i + 1];
             g_item_count--;
             queue_save_locked();
-            log_msg("dl", "#%d CANCELLED cleanly (%d workers joined)", id, spawned);
-        } else if (it3->pause_req || !g_running) {
-            it3->state = DL_STATE_PAUSED;
-            it3->pause_req = 0;
+            log_msg("dl", "#%d CANCELLED cleanly", id);
+        } else if (d->pause_req || !g_running) {
+            d->state = DL_STATE_PAUSED;
+            d->pause_req = 0;
             queue_save_locked();
-            log_msg("dl", "#%d PAUSED cleanly at %lld / %lld bytes",
-                    id, (long long)final_done, (long long)total_size);
-        } else if (ctx->any_error) {
-            it3->state = DL_STATE_ERROR;
-            strncpy(it3->error, ctx->first_err, sizeof(it3->error) - 1);
+            log_msg("dl", "#%d PAUSED at %lld / %lld bytes", id, (long long)done_b, (long long)total_size);
+        } else if (ctx->any_err) {
+            d->state = DL_STATE_ERROR;
+            strncpy(d->error, ctx->err, sizeof(d->error) - 1);
             queue_save_locked();
-            ps5_notify("FlowDL: erro no download", it3->name);
-            log_msg("dl", "#%d ERROR: %s", id, ctx->first_err);
-        } else if (final_done >= total_size) {
+            log_msg("dl", "#%d ERROR: %s", id, ctx->err);
+        } else if (total_size < 0 || done_b >= total_size) {
             if (rename(part_path, final_path) == 0) {
-                seg_state_remove(id);
-                it3->state = DL_STATE_DONE;
+                seg_rm(id);
+                d->state = DL_STATE_DONE;
+                if (d->total_size < 0) d->total_size = done_b;
                 queue_save_locked();
-                ps5_notify("FlowDL: concluido", it3->name);
-                log_msg("dl", "#%d DONE -> %s (%lld bytes, %d conns)",
-                        id, final_path, (long long)final_done, nsegs);
+                ps5_notify("FlowDL: concluido", d->name);
+                log_msg("dl", "#%d DONE -> %s (%lld bytes)", id, final_path, (long long)done_b);
             } else {
-                it3->state = DL_STATE_ERROR;
-                snprintf(it3->error, sizeof(it3->error), "Falha ao renomear arquivo final (errno %d).", errno);
+                d->state = DL_STATE_ERROR;
+                snprintf(d->error, sizeof(d->error), "Falha ao renomear arquivo final (errno %d).", errno);
                 queue_save_locked();
             }
         } else {
-            it3->state = DL_STATE_ERROR;
-            snprintf(it3->error, sizeof(it3->error), "Download incompleto (%lld / %lld bytes).",
-                     (long long)final_done, (long long)total_size);
+            d->state = DL_STATE_ERROR;
+            snprintf(d->error, sizeof(d->error), "Download incompleto (%lld / %lld bytes).",
+                     (long long)done_b, (long long)total_size);
             queue_save_locked();
         }
     }
@@ -1586,12 +1354,11 @@ static void run_download_item(int id) {
 
     pthread_mutex_destroy(&ctx->write_mtx);
     free(ctx);
-    sceHttp2DeleteTemplate(tmpl);
 }
 
 void *engine_worker_thread(void *arg) {
     (void)arg;
-    log_msg("worker", "download worker started (max %d conns)", MAX_CONNS);
+    log_msg("worker", "download worker started (libSceHttp, max %d conns)", MAX_CONNS);
     while (g_running) {
         int next_id = -1;
         pthread_mutex_lock(&g_mutex);
@@ -1605,7 +1372,7 @@ void *engine_worker_thread(void *arg) {
 
         if (next_id >= 0) {
             g_active_dl_id = next_id;
-            run_download_item(next_id);
+            run_download(next_id);
             g_active_dl_id = -1;
         } else {
             usleep(250 * 1000);

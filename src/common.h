@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.0.16"
+#define FLOWDL_VERSION      "1.0.17"
 #define FLOWDL_PORT         8135
 #define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"
@@ -159,7 +159,7 @@ int     engine_http_get_text(const char *url, const char *auth_bearer,
 int     engine_http_post_form(const char *url, const char *auth_bearer,
                               const char *content_type, const char *body,
                               char *out_buf, size_t out_sz, int *out_status);
-bool    engine_probe_is_file(const char *url, int *out_status, int64_t *out_size);
+bool    engine_probe_is_file(const char *url, const char *referer, int *out_status, int64_t *out_size);
 
 /* catch.c */
 int     ps5_open_browser_url(const char *url);

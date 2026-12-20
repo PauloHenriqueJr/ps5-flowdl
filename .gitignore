@@ -4,5 +4,6 @@
 *.tmp
 src/web_ui.h
 src/icon_png.h
+src/certs_pem.h
 web/icon0.png
 .DS_Store

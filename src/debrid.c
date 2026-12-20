@@ -60,6 +60,50 @@ void debrid_save(void) {
     if (n > 0) write_file_atomic(FLOWDL_DEBRID_FILE, buf, (size_t)n);
 }
 
+static void format_debrid_error(const char *provider_label, const char *raw_err, int status,
+                                char *out_err, size_t out_err_sz) {
+    if (status == 0) {
+        snprintf(out_err, out_err_sz,
+                 "Sem resposta de rede/SSL ao contatar %s. Verifique a internet ou desmarque 'Usar Debrid'.",
+                 provider_label);
+        return;
+    }
+    if (raw_err && (strcasestr(raw_err, "too big") || strcasestr(raw_err, "file size") ||
+                    strcasestr(raw_err, "size limit") || strcasestr(raw_err, "DOWNLOAD_SIZE"))) {
+        snprintf(out_err, out_err_sz,
+                 "O %s nao aceita arquivos desse tamanho (limite do servidor/plano). "
+                 "Desmarque 'Usar Debrid' para baixar direto ou tente outro provedor.",
+                 provider_label);
+        return;
+    }
+    if (status == 401 || status == 403 ||
+        (raw_err && (strcasestr(raw_err, "bad token") || strcasestr(raw_err, "invalid api") ||
+                     strcasestr(raw_err, "unauthorized") || strcasestr(raw_err, "AUTH")))) {
+        snprintf(out_err, out_err_sz,
+                 "API key do %s invalida ou expirada. Atualize a chave na aba Debrid.",
+                 provider_label);
+        return;
+    }
+    if (raw_err && (strcasestr(raw_err, "unsupported") || strcasestr(raw_err, "hoster_unsupported") ||
+                    strcasestr(raw_err, "not supported"))) {
+        snprintf(out_err, out_err_sz,
+                 "O %s nao suporta este site/hoster. Desmarque 'Usar Debrid' para baixar direto.",
+                 provider_label);
+        return;
+    }
+    if (status == 429 || (raw_err && strcasestr(raw_err, "limit"))) {
+        snprintf(out_err, out_err_sz,
+                 "Limite de requisicoes ou cota atingida no %s. Tente novamente mais tarde.",
+                 provider_label);
+        return;
+    }
+    if (raw_err && raw_err[0]) {
+        snprintf(out_err, out_err_sz, "%s: %s", provider_label, raw_err);
+        return;
+    }
+    snprintf(out_err, out_err_sz, "%s respondeu HTTP %d.", provider_label, status);
+}
+
 int debrid_unrestrict(const char *provider, const char *link,
                       char *out_url, size_t out_url_sz,
                       char *out_name, size_t out_name_sz,
@@ -105,9 +149,9 @@ int debrid_unrestrict(const char *provider, const char *link,
                 goto done;
             }
         }
-        if (json_get_string(resp, "error", out_err, out_err_sz) != 0 || !out_err[0]) {
-            snprintf(out_err, out_err_sz, "Real-Debrid respondeu HTTP %d (rc=0x%x).", status, (unsigned)rc);
-        }
+        char raw_err[256] = "";
+        json_get_string(resp, "error", raw_err, sizeof(raw_err));
+        format_debrid_error("Real-Debrid", raw_err, status, out_err, out_err_sz);
         rc = -1;
     } else if (strcmp(provider, "alldebrid") == 0) {
         if (!g_debrid.alldebrid_key[0]) {
@@ -125,9 +169,9 @@ int debrid_unrestrict(const char *provider, const char *link,
                 goto done;
             }
         }
-        if (json_get_string(resp, "message", out_err, out_err_sz) != 0 || !out_err[0]) {
-            snprintf(out_err, out_err_sz, "AllDebrid respondeu HTTP %d (rc=0x%x).", status, (unsigned)rc);
-        }
+        char raw_err[256] = "";
+        json_get_string(resp, "message", raw_err, sizeof(raw_err));
+        format_debrid_error("AllDebrid", raw_err, status, out_err, out_err_sz);
         rc = -1;
     } else if (strcmp(provider, "premiumize") == 0) {
         if (!g_debrid.premiumize_key[0]) {
@@ -146,9 +190,9 @@ int debrid_unrestrict(const char *provider, const char *link,
                 goto done;
             }
         }
-        if (json_get_string(resp, "message", out_err, out_err_sz) != 0 || !out_err[0]) {
-            snprintf(out_err, out_err_sz, "Premiumize respondeu HTTP %d (rc=0x%x).", status, (unsigned)rc);
-        }
+        char raw_err[256] = "";
+        json_get_string(resp, "message", raw_err, sizeof(raw_err));
+        format_debrid_error("Premiumize", raw_err, status, out_err, out_err_sz);
         rc = -1;
     } else if (strcmp(provider, "torbox") == 0) {
         if (!g_debrid.torbox_key[0]) {
@@ -178,9 +222,11 @@ int debrid_unrestrict(const char *provider, const char *link,
                 }
             }
         }
-        if (json_get_string(resp, "detail", out_err, out_err_sz) != 0 || !out_err[0]) {
-            snprintf(out_err, out_err_sz, "TorBox respondeu HTTP %d (rc=0x%x).", status, (unsigned)rc);
+        char raw_err[256] = "";
+        if (json_get_string(resp, "detail", raw_err, sizeof(raw_err)) != 0 || !raw_err[0]) {
+            json_get_string(resp, "error", raw_err, sizeof(raw_err));
         }
+        format_debrid_error("TorBox", raw_err, status, out_err, out_err_sz);
         rc = -1;
     } else {
         snprintf(out_err, out_err_sz, "Provedor Debrid desconhecido: %s", provider);

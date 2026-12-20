@@ -14,27 +14,42 @@
 #include <sys/user.h>
 #include <unistd.h>
 
-/* Automatic browser link-catcher inspired by jpemendonca/PS5-Download-Manager (src/catch.c).
- * When a link returns an HTML page (like vik1ngf1le.online/f/...), FlowDL opens the PS5 browser
- * to that page, reads ONLY newly appearing URLs from SceNKNetworkProc via kernel_proc_copyout,
- * probes candidates safely with libSceHttp2, and automatically starts downloading the real file. */
+/* Automatic browser link-catcher aligned with jpemendonca/PS5-Download-Manager (src/catch.c).
+ * - Snapshots ALL memory slices of SceNKNetworkProc into g_old_hashes before watching.
+ * - Filters strictly by site/extension/query disposition and blocks unrelated GitHub/Payload Manager URLs.
+ * - Stops kernel_proc_copyout completely before queuing the captured direct download. */
 
 #define CATCH_WATCH_MS     120000
+#define CATCH_OLD_MS       15000
 #define CATCH_CHUNK        65536
 #define CATCH_CHUNK_MS     8
 #define CATCH_SLICE        (4 * 1024 * 1024)
 #define CATCH_OVERLAP      (MAX_URL_LEN * 2)
 #define CATCH_MAX_PROC     4
 #define CATCH_MAX_SEEN     256
-#define CATCH_MAX_OLD      2048
-#define CATCH_MAX_TRIES    64
-#define CATCH_MAX_GUESSES  8
+#define CATCH_MAX_OLD      4096
+#define CATCH_MAX_TAKEN    64
+#define CATCH_MAX_TRIES    48
+#define CATCH_MAX_GUESSES  10
+#define CATCH_RETRY_MS     10000
 #define CATCH_MIN_FILE     (1024 * 1024)
 
 typedef struct {
     int      pid;
+    int64_t  started;
     uint64_t at;
 } CatchProc;
+
+typedef struct {
+    uint64_t hash;
+    int      tries;
+    uint64_t again_ms; /* 0 = retry never */
+} SeenEntry;
+
+typedef struct {
+    char url[MAX_URL_LEN];
+    int  score;
+} CandEntry;
 
 static pthread_mutex_t g_catch_mtx = PTHREAD_MUTEX_INITIALIZER;
 static volatile int    g_catch_active = 0;
@@ -42,15 +57,24 @@ static volatile int    g_catch_cancel = 0;
 static int             g_catch_dl_id = -1;
 static char            g_catch_page[MAX_URL_LEN] = "";
 static char            g_catch_status[128] = "idle";
+
 static uint64_t        g_old_hashes[CATCH_MAX_OLD];
 static int             g_old_count = 0;
-static uint64_t        g_seen_hashes[CATCH_MAX_SEEN];
+static SeenEntry       g_seen[CATCH_MAX_SEEN];
 static int             g_seen_count = 0;
+static CandEntry       g_cands[CATCH_MAX_SEEN];
+static int             g_cand_count = 0;
+static struct {
+    uint64_t link;
+    uint64_t page;
+} g_taken[CATCH_MAX_TAKEN];
+static int             g_taken_count = 0;
+
 static int             g_reading_old = 0;
 static int             g_tries = 0;
 static int             g_guesses = 0;
-static char            g_cand_urls[64][MAX_URL_LEN];
-static int             g_cand_count = 0;
+static size_t          g_scan_bytes = 0;
+static int             g_scan_slices = 0;
 
 static uint64_t fnv1a_64(const char *s) {
     uint64_t h = 1469598103934665603ULL;
@@ -61,58 +85,190 @@ static uint64_t fnv1a_64(const char *s) {
     return h;
 }
 
-static bool hash_in_list(const uint64_t *arr, int count, uint64_t h) {
-    for (int i = 0; i < count; i++) {
-        if (arr[i] == h) return true;
+static uint64_t page_hash(const char *page) {
+    char tmp[MAX_URL_LEN];
+    snprintf(tmp, sizeof(tmp), "%.*s", (int)strcspn(page, "#"), page);
+    return fnv1a_64(tmp);
+}
+
+static bool old_has_hash(uint64_t h) {
+    for (int i = 0; i < g_old_count; i++) {
+        if (g_old_hashes[i] == h) return true;
     }
     return false;
 }
 
-static bool is_static_junk(const char *url) {
-    const char *q = strchr(url, '?');
-    size_t len = q ? (size_t)(q - url) : strlen(url);
-    static const char *const exts[] = {
-        ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
-        ".ico", ".woff", ".woff2", ".ttf", ".otf", ".map", ".json", ".xml",
-        ".mp4", ".webm", ".m3u8", ".elf", NULL
-    };
-    for (int i = 0; exts[i]; i++) {
-        size_t el = strlen(exts[i]);
-        if (len >= el && strncasecmp(url + len - el, exts[i], el) == 0) {
-            return true;
+static bool taken_before(const char *page, const char *link) {
+    uint64_t lh = fnv1a_64(link);
+    uint64_t ph = page_hash(page);
+    int n = (g_taken_count < CATCH_MAX_TAKEN) ? g_taken_count : CATCH_MAX_TAKEN;
+    for (int i = 0; i < n; i++) {
+        if (g_taken[i].link == lh && g_taken[i].page == ph) return true;
+    }
+    return false;
+}
+
+static void mark_taken(const char *page, const char *link) {
+    int i = g_taken_count++ % CATCH_MAX_TAKEN;
+    g_taken[i].link = fnv1a_64(link);
+    g_taken[i].page = page_hash(page);
+}
+
+static bool split_url(const char *url, char *host, size_t n, const char **path) {
+    const char *s = !strncasecmp(url, "https://", 8) ? url + 8 :
+                    !strncasecmp(url, "http://", 7) ? url + 7 : NULL;
+    if (!s) return false;
+    size_t all = strcspn(s, "/?#");
+    size_t len = strcspn(s, ":/?#");
+    if (len == 0 || len >= n || memchr(s, '@', all)) return false;
+    for (size_t i = 0; i < len; i++) host[i] = (char)tolower((unsigned char)s[i]);
+    host[len] = '\0';
+    *path = s + all;
+    return true;
+}
+
+static const char *site_of(const char *host) {
+    const char *dot[3] = { NULL, NULL, NULL };
+    for (const char *p = host; *p; p++) {
+        if (*p == '.') {
+            dot[2] = dot[1];
+            dot[1] = dot[0];
+            dot[0] = p;
         }
     }
-    if (strcasestr(url, "google-analytics") || strcasestr(url, "googletagmanager") ||
-        strcasestr(url, "doubleclick") || strcasestr(url, "cloudflareinsights") ||
-        strcasestr(url, "fonts.googleapis") || strcasestr(url, "fonts.gstatic") ||
-        strcasestr(url, "ps5-payloads-mirror") || strcasestr(url, "raw.githubusercontent.com") ||
-        strcasestr(url, "127.0.0.1:8135") || strcasestr(url, "192.168.")) {
+    if (!dot[1]) return host;
+    size_t last = strlen(dot[0] + 1);
+    size_t second = (size_t)(dot[0] - dot[1] - 1);
+    if (last == 2 && second <= 3) return dot[2] ? dot[2] + 1 : host;
+    return dot[1] + 1;
+}
+
+static bool same_site(const char *a, const char *b) {
+    const char *x = site_of(a);
+    const char *y = site_of(b);
+    if (strcmp(x, y) == 0) return true;
+    /* Vikingfile redirects its file pages to vik1ngf1le.online */
+    if ((strcmp(x, "vikingfile.com") == 0 && strcmp(y, "vik1ngf1le.online") == 0) ||
+        (strcmp(x, "vik1ngf1le.online") == 0 && strcmp(y, "vikingfile.com") == 0)) {
         return true;
     }
     return false;
 }
 
-static void note_url(const char *link) {
-    if (!link || !link[0]) return;
-    if (strncmp(link, "https://", 8) != 0 && strncmp(link, "http://", 7) != 0) return;
-    uint64_t h = fnv1a_64(link);
-    if (g_reading_old) {
-        if (g_old_count < CATCH_MAX_OLD && !hash_in_list(g_old_hashes, g_old_count, h)) {
-            g_old_hashes[g_old_count++] = h;
+static bool private_host(const char *h) {
+    int a = 0, b = 0;
+    size_t hl = strlen(h);
+    if (!strchr(h, '.') || (hl > 6 && strcmp(h + hl - 6, ".local") == 0)) return true;
+    if (h[strspn(h, "0123456789.")] != '\0' || sscanf(h, "%d.%d.", &a, &b) != 2) return false;
+    return a == 0 || a == 10 || a == 127 || a >= 224 ||
+           (a == 100 && b >= 64 && b < 128) ||
+           (a == 169 && b == 254) ||
+           (a == 172 && b >= 16 && b < 32) ||
+           (a == 192 && b == 168);
+}
+
+static bool has_ext(const char *s, size_t len, const char *const *list) {
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] != '.') continue;
+        for (int k = 0; list[k]; k++) {
+            size_t n = strlen(list[k]);
+            if (i + 1 + n <= len && strncasecmp(s + i + 1, list[k], n) == 0 &&
+                (i + 1 + n == len || !isalnum((unsigned char)s[i + 1 + n]))) {
+                return true;
+            }
         }
+    }
+    return false;
+}
+
+static int score_candidate(const char *page, const char *link) {
+    static const char *const files[] = {
+        "zip", "rar", "7z", "pkg", "fpkg", "ffpkg", "ffpfs", "ffpfsc", "exfat",
+        "tar", "tgz", "txz", "gz", "xz", "zst", "bin", "iso", "img", "r00", "001", NULL
+    };
+    static const char *const junk[] = {
+        "html", "htm", "php", "asp", "aspx", "js", "mjs", "css", "json", "xml",
+        "txt", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico",
+        "woff", "woff2", "ttf", "otf", "map", "wasm", "mp3", "mp4", "webm",
+        "m3u8", "apk", "exe", "elf", NULL
+    };
+    static const char *const ways[] = {
+        "/d/", "/dl/", "/download", "/get/", "/dload", NULL
+    };
+
+    char h[128], ph[128];
+    const char *path = NULL, *page_path = NULL;
+    if (!split_url(link, h, sizeof(h), &path) || !split_url(page, ph, sizeof(ph), &page_path)) return 0;
+    if (private_host(h)) return 0;
+
+    /* Block analytics, Payload Manager mirrors, and unrelated GitHub release archives */
+    if (strcasestr(link, "google-analytics") || strcasestr(link, "googletagmanager") ||
+        strcasestr(link, "doubleclick") || strcasestr(link, "cloudflareinsights") ||
+        strcasestr(link, "fonts.googleapis") || strcasestr(link, "fonts.gstatic") ||
+        strcasestr(link, "ps5-payloads-mirror") || strcasestr(link, "raw.githubusercontent.com")) {
+        return 0;
+    }
+    if (!same_site(h, ph) &&
+        (strcasestr(link, "github.com/") || strcasestr(link, "objects.githubusercontent.com")) &&
+        (strcasestr(link, "/releases/download/") || strcasestr(link, "/archive/"))) {
+        return 0;
+    }
+
+    size_t page_len = strcspn(page, "#");
+    size_t link_len = strcspn(link, "#");
+    if (page_len == link_len && strncmp(page, link, page_len) == 0) return 0;
+
+    size_t len = strcspn(path, "?#");
+    const char *last = path;
+    const char *query = path + len;
+    for (const char *p = path; p < path + len; p++) {
+        if (*p == '/') last = p + 1;
+    }
+    size_t last_len = (size_t)(path + len - last);
+
+    if (has_ext(last, last_len, junk)) return 0;
+    if (has_ext(last, last_len, files)) return 2;
+    if (*query == '?' &&
+        (strcasestr(query, "filename") || strcasestr(query, "disposition") ||
+         strcasestr(query, "X-Amz-Signature")) &&
+        has_ext(query, strlen(query), files)) {
+        return 2;
+    }
+    if (!same_site(h, ph) || len < 2) return 0;
+    for (int i = 0; ways[i]; i++) {
+        if (strncasecmp(path, ways[i], strlen(ways[i])) == 0) return 1;
+    }
+    /* File server subdomain of the same site with a token/code path */
+    return (strcmp(h, ph) != 0 && strncmp(h, "www.", 4) != 0 && len >= 12 && !strchr(last, '.')) ? 1 : 0;
+}
+
+static void note_url(const char *link) {
+    if (!link || !link[0] || strlen(link) >= MAX_URL_LEN) return;
+    int sc = score_candidate(g_catch_page, link);
+    if (sc <= 0) return;
+
+    uint64_t h = fnv1a_64(link);
+    if (old_has_hash(h)) return;
+
+    if (g_reading_old) {
+        if (taken_before(g_catch_page, link)) return;
+        if (g_old_count < CATCH_MAX_OLD) g_old_hashes[g_old_count++] = h;
         return;
     }
-    if (hash_in_list(g_old_hashes, g_old_count, h)) return;
-    if (hash_in_list(g_seen_hashes, g_seen_count, h)) return;
-    if (is_static_junk(link)) return;
-    if (strcmp(link, g_catch_page) == 0) return;
 
-    if (g_seen_count < CATCH_MAX_SEEN) {
-        g_seen_hashes[g_seen_count++] = h;
+    uint64_t now = now_mono_ms();
+    for (int i = 0; i < g_seen_count; i++) {
+        if (g_seen[i].hash == h && (g_seen[i].again_ms == 0 || now < g_seen[i].again_ms)) {
+            return;
+        }
     }
-    if (g_cand_count < 64) {
-        strncpy(g_cand_urls[g_cand_count], link, MAX_URL_LEN - 1);
-        g_cand_urls[g_cand_count][MAX_URL_LEN - 1] = '\0';
+    for (int i = 0; i < g_cand_count; i++) {
+        if (strcmp(g_cands[i].url, link) == 0) return;
+    }
+    if (g_cand_count < CATCH_MAX_SEEN) {
+        strncpy(g_cands[g_cand_count].url, link, MAX_URL_LEN - 1);
+        g_cands[g_cand_count].url[MAX_URL_LEN - 1] = '\0';
+        g_cands[g_cand_count].score = sc;
         g_cand_count++;
     }
 }
@@ -190,6 +346,7 @@ static int find_browser_procs(CatchProc *list, int max) {
         memcpy(&k, buf + o, (size_t)len < sizeof(k) ? (size_t)len : sizeof(k));
         if (k.ki_pid <= 0 || strncmp(k.ki_comm, "SceNKNetworkProc", 16) != 0) continue;
         list[n].pid = k.ki_pid;
+        list[n].started = (int64_t)k.ki_start.tv_sec * 1000000LL + (int64_t)k.ki_start.tv_usec;
         list[n].at = 0;
         n++;
     }
@@ -239,8 +396,23 @@ static void read_proc_slice(CatchProc *p) {
         p->at = e.kve_end;
     }
     if (ended) p->at = 0;
+    g_scan_bytes += done;
+    g_scan_slices++;
+    if (buf) memset(buf, 0, CATCH_OVERLAP + CATCH_CHUNK);
     free(buf);
     free(map);
+}
+
+static void build_referer(const char *page, const char *link, char *out, size_t out_sz) {
+    char a[128], b[128];
+    const char *pa = NULL, *pb = NULL;
+    out[0] = '\0';
+    if (!split_url(page, a, sizeof(a), &pa) || !split_url(link, b, sizeof(b), &pb)) return;
+    if (strcmp(a, b) == 0) {
+        snprintf(out, out_sz, "%.*s", (int)strcspn(page, "#"), page);
+    } else {
+        snprintf(out, out_sz, "%.*s/", (int)(pa - page), page);
+    }
 }
 
 int ps5_open_browser_url(const char *url) {
@@ -265,21 +437,11 @@ int ps5_open_browser_url(const char *url) {
     return b;
 }
 
-static int score_candidate(const char *url) {
-    if (strcasestr(url, ".pkg") || strcasestr(url, ".zip") ||
-        strcasestr(url, ".rar") || strcasestr(url, ".7z") ||
-        strcasestr(url, ".iso") || strcasestr(url, "s3.") ||
-        strcasestr(url, "vikingfile.com/d/") ||
-        strcasestr(url, "response-content-disposition") ||
-        strcasestr(url, "X-Amz-Signature")) {
-        return 10;
-    }
-    return 1;
-}
-
 static void *catch_worker(void *arg) {
     (void)arg;
     CatchProc procs[CATCH_MAX_PROC];
+    CatchProc found_procs[CATCH_MAX_PROC];
+    memset(procs, 0, sizeof(procs));
     int nproc = 0;
 
     g_old_count = 0;
@@ -287,26 +449,53 @@ static void *catch_worker(void *arg) {
     g_cand_count = 0;
     g_tries = 0;
     g_guesses = 0;
+    g_scan_bytes = 0;
+    g_scan_slices = 0;
 
-    /* Open browser FIRST if SceNKNetworkProc is not running yet, then snapshot old URLs cleanly */
+    /* Snapshot ALL slices BEFORE opening the page if SceNKNetworkProc is already running
+     * (prevents links from Payload Manager or earlier tabs from ever matching!) */
+    nproc = find_browser_procs(procs, CATCH_MAX_PROC);
+    if (nproc > 0) {
+        g_reading_old = 1;
+        uint64_t t_old = now_mono_ms();
+        for (int i = 0; i < nproc && !g_catch_cancel; i++) {
+            do {
+                read_proc_slice(&procs[i]);
+            } while (procs[i].at != 0 && !g_catch_cancel && (now_mono_ms() - t_old) < CATCH_OLD_MS);
+        }
+        g_reading_old = 0;
+        log_msg("catch", "pre-open snapshot: %d old link(s) across %d slice(s) (%.1f MB) in %d proc(s) [%llu ms]",
+                g_old_count, g_scan_slices, (double)g_scan_bytes / (1024.0 * 1024.0), nproc,
+                (unsigned long long)(now_mono_ms() - t_old));
+    }
+
     ps5_notify("FlowDL: clique em Download", "Abrindo navegador para capturar o link direto...");
     ps5_open_browser_url(g_catch_page);
 
-    uint64_t t_wait = now_mono_ms();
-    while (nproc == 0 && (now_mono_ms() - t_wait) < 8000 && !g_catch_cancel) {
-        usleep(400 * 1000);
-        nproc = find_browser_procs(procs, CATCH_MAX_PROC);
+    if (nproc == 0) {
+        uint64_t t_wait = now_mono_ms();
+        while (nproc == 0 && (now_mono_ms() - t_wait) < 10000 && !g_catch_cancel) {
+            usleep(400 * 1000);
+            nproc = find_browser_procs(procs, CATCH_MAX_PROC);
+        }
+        if (nproc > 0) {
+            usleep(800 * 1000);
+            g_reading_old = 1;
+            uint64_t t_old = now_mono_ms();
+            for (int i = 0; i < nproc && !g_catch_cancel; i++) {
+                do {
+                    read_proc_slice(&procs[i]);
+                } while (procs[i].at != 0 && !g_catch_cancel && (now_mono_ms() - t_old) < CATCH_OLD_MS);
+            }
+            g_reading_old = 0;
+            log_msg("catch", "post-open snapshot: %d old link(s) across %d slice(s) (%.1f MB) in %d proc(s) [%llu ms]",
+                    g_old_count, g_scan_slices, (double)g_scan_bytes / (1024.0 * 1024.0), nproc,
+                    (unsigned long long)(now_mono_ms() - t_old));
+        }
     }
-    /* Give the browser 1s to load existing state before snapshotting old URLs */
-    usleep(1000 * 1000);
-    g_reading_old = 1;
-    uint64_t t_old = now_mono_ms();
-    for (int i = 0; i < nproc && (now_mono_ms() - t_old) < 10000 && !g_catch_cancel; i++) {
-        read_proc_slice(&procs[i]);
-    }
-    g_reading_old = 0;
-    log_msg("catch", "snapshot %d old link(s) from %d browser proc(s) for dl #%d -> %s",
-            g_old_count, nproc, g_catch_dl_id, g_catch_page);
+
+    /* Reset read cursors so watching starts cleanly */
+    for (int i = 0; i < nproc; i++) procs[i].at = 0;
 
     pthread_mutex_lock(&g_catch_mtx);
     strncpy(g_catch_status, "watching", sizeof(g_catch_status) - 1);
@@ -316,38 +505,63 @@ static void *catch_worker(void *arg) {
     bool found = false;
 
     while (!g_catch_cancel && g_running && (now_mono_ms() - start_ms) < CATCH_WATCH_MS && !found) {
-        usleep(700 * 1000);
-        if (nproc == 0) {
-            nproc = find_browser_procs(procs, CATCH_MAX_PROC);
+        usleep(500 * 1000);
+        int k = find_browser_procs(found_procs, CATCH_MAX_PROC);
+        for (int i = 0; i < k; i++) {
+            for (int j = 0; j < nproc; j++) {
+                if (found_procs[i].pid == procs[j].pid && found_procs[i].started == procs[j].started) {
+                    found_procs[i].at = procs[j].at;
+                }
+            }
         }
+        memcpy(procs, found_procs, sizeof(procs));
+        nproc = k;
+
         g_cand_count = 0;
         for (int i = 0; i < nproc && !g_catch_cancel; i++) {
             read_proc_slice(&procs[i]);
         }
 
-        /* Probe high-scoring candidates first */
-        for (int pass = 0; pass < 2 && !found && !g_catch_cancel; pass++) {
+        for (int sc = 2; sc >= 1 && !found && !g_catch_cancel; sc--) {
             for (int c = 0; c < g_cand_count && g_tries < CATCH_MAX_TRIES && !found && !g_catch_cancel; c++) {
-                int sc = score_candidate(g_cand_urls[c]);
-                if ((pass == 0 && sc < 10) || (pass == 1 && sc >= 10)) continue;
-                if (sc < 10 && g_guesses >= CATCH_MAX_GUESSES) continue;
-                if (sc < 10) g_guesses++;
+                if (g_cands[c].score != sc) continue;
+                if (sc == 1 && g_guesses >= CATCH_MAX_GUESSES) continue;
+
+                uint64_t h = fnv1a_64(g_cands[c].url);
+                SeenEntry *se = NULL;
+                for (int s = 0; s < g_seen_count; s++) {
+                    if (g_seen[s].hash == h) { se = &g_seen[s]; break; }
+                }
+                if (!se && g_seen_count < CATCH_MAX_SEEN) {
+                    se = &g_seen[g_seen_count++];
+                    se->hash = h;
+                    se->tries = 0;
+                    se->again_ms = 0;
+                }
+                if (!se) continue;
+
                 g_tries++;
+                if (sc == 1) g_guesses++;
+                se->tries++;
+                se->again_ms = (se->tries < 3) ? (now_mono_ms() + CATCH_RETRY_MS) : 0;
+
+                char ref[MAX_REFERER_LEN];
+                build_referer(g_catch_page, g_cands[c].url, ref, sizeof(ref));
                 int64_t fsz = -1;
                 int st = 0;
-                if (sc >= 10) {
-                    log_msg("catch", "probing high-score candidate: %s", g_cand_urls[c]);
-                }
-                if (engine_probe_is_file(g_cand_urls[c], &st, &fsz) && fsz >= CATCH_MIN_FILE) {
+                log_msg("catch", "probe (score=%d, try=%d): %s", sc, g_tries, g_cands[c].url);
+                if (engine_probe_is_file(g_cands[c].url, ref, &st, &fsz) && fsz >= CATCH_MIN_FILE) {
                     log_msg("catch", "FOUND direct file (%lld bytes, HTTP %d): %s",
-                            (long long)fsz, st, g_cand_urls[c]);
-                    /* Mark inactive BEFORE queuing download so kernel_proc_copyout never races download */
+                            (long long)fsz, st, g_cands[c].url);
+                    mark_taken(g_catch_page, g_cands[c].url);
+                    /* Mark inactive BEFORE queuing download so kernel_proc_copyout never overlaps */
                     pthread_mutex_lock(&g_catch_mtx);
                     strncpy(g_catch_status, "added", sizeof(g_catch_status) - 1);
                     g_catch_active = 0;
                     pthread_mutex_unlock(&g_catch_mtx);
-                    engine_replace_url(g_catch_dl_id, g_cand_urls[c]);
-                    ps5_notify("FlowDL: link capturado!", "Iniciando download automatico...");
+
+                    engine_replace_url(g_catch_dl_id, g_cands[c].url);
+                    ps5_notify("FlowDL: link capturado!", "Voltando ao painel e iniciando download...");
                     char panel[128];
                     snprintf(panel, sizeof(panel), "http://127.0.0.1:%d/", FLOWDL_PORT);
                     ps5_open_browser_url(panel);
@@ -363,7 +577,7 @@ static void *catch_worker(void *arg) {
             sizeof(g_catch_status) - 1);
     g_catch_active = 0;
     pthread_mutex_unlock(&g_catch_mtx);
-    log_msg("catch", "finished (found=%d, tries=%d)", found ? 1 : 0, g_tries);
+    log_msg("catch", "finished (found=%d, tries=%d, slices=%d)", found ? 1 : 0, g_tries, g_scan_slices);
     return NULL;
 }
 
@@ -371,7 +585,7 @@ int catch_start(int dl_id, const char *page_url) {
     pthread_mutex_lock(&g_catch_mtx);
     if (g_catch_active) {
         pthread_mutex_unlock(&g_catch_mtx);
-        return 0; /* already watching */
+        return 0;
     }
     g_catch_active = 1;
     g_catch_cancel = 0;
@@ -384,6 +598,7 @@ int catch_start(int dl_id, const char *page_url) {
     pthread_t th;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 128 * 1024);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&th, &attr, catch_worker, NULL) != 0) {
         pthread_mutex_lock(&g_catch_mtx);
