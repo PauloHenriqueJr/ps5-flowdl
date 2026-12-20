@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.0.8"
+#define FLOWDL_VERSION      "1.0.9"
 #define FLOWDL_PORT         8135
 #define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"
@@ -127,6 +127,7 @@ int     engine_add_download(const char *url, const char *dir, const char *name,
 int     engine_pause_download(int id);
 int     engine_resume_download(int id);
 int     engine_retry_download(int id);
+int     engine_replace_url(int id, const char *new_url);
 int     engine_delete_download(int id, bool delete_file);
 void   *engine_worker_thread(void *arg);
 

@@ -697,6 +697,11 @@ function renderDownloads(list) {
     }
     if (it.state === 'error' || it.state === 'cancelled') {
       btns += '<button class="btn sm" onclick="act(' + it.id + ',\'retry\')">Tentar novamente</button>';
+      if (it.error && it.error.toLowerCase().indexOf('html') >= 0) {
+        var safeUrl = String(it.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        btns += '<button class="btn sec sm" onclick="openInBrowser(\'' + safeUrl + '\')">Abrir no navegador do PS5</button>';
+        btns += '<button class="btn sec sm" onclick="replaceUrl(' + it.id + ')">Trocar link direto</button>';
+      }
     }
     btns += '<button class="btn err sm" onclick="del(' + it.id + ',1)">Cancelar / Apagar</button>';
     if (it.state === 'done') {
@@ -744,6 +749,28 @@ function addDownload() {
 
 function act(id, action) {
   httpReq('POST', '/api/downloads/' + id + '/' + action, {}, function () { setTimeout(poll, 200); });
+}
+function openInBrowser(url) {
+  httpReq('POST', '/api/open-browser', { url: url }, function (st, txt) {
+    if (st !== 200) {
+      var err = 'Erro ao abrir navegador do PS5.';
+      try { err = JSON.parse(txt).error || err; } catch (e) {}
+      alert(err);
+    }
+  });
+}
+function replaceUrl(id) {
+  var u = window.prompt('Cole o link direto do arquivo (apos clicar em Download na pagina):', '');
+  if (!u) return;
+  httpReq('POST', '/api/downloads/' + id + '/url', { url: u }, function (st, txt) {
+    if (st !== 200) {
+      var err = 'URL invalida.';
+      try { err = JSON.parse(txt).error || err; } catch (e) {}
+      alert(err);
+      return;
+    }
+    setTimeout(poll, 200);
+  });
 }
 function del(id, rm) {
   httpReq('DELETE', '/api/downloads/' + id + '?delete_file=' + rm, null, function () { setTimeout(poll, 200); });

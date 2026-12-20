@@ -454,6 +454,35 @@ int engine_retry_download(int id) {
     return engine_resume_download(id);
 }
 
+int engine_replace_url(int id, const char *new_url) {
+    if (!new_url || (strncmp(new_url, "http://", 7) != 0 && strncmp(new_url, "https://", 8) != 0)) {
+        return -1;
+    }
+    pthread_mutex_lock(&g_mutex);
+    int idx = find_item_idx_locked(id);
+    if (idx < 0) {
+        pthread_mutex_unlock(&g_mutex);
+        return -1;
+    }
+    DownloadItem *it = &g_items[idx];
+    strncpy(it->url, new_url, sizeof(it->url) - 1);
+    it->url[sizeof(it->url) - 1] = '\0';
+    it->resolved_url[0] = '\0';
+    it->error[0] = '\0';
+    it->downloaded = 0;
+    it->total_size = -1;
+    it->pause_req = 0;
+    it->cancel_req = 0;
+    it->state = DL_STATE_QUEUED;
+    it->updated_at = now_epoch_sec();
+    extract_filename_from_url(new_url, it->name, sizeof(it->name));
+    if (!it->name[0]) snprintf(it->name, sizeof(it->name), "flowdl_%d.bin", it->id);
+    queue_save_locked();
+    pthread_mutex_unlock(&g_mutex);
+    log_msg("dl", "#%d URL replaced -> %s", id, new_url);
+    return 0;
+}
+
 int engine_delete_download(int id, bool delete_file) {
     int reqs[MAX_CONNS + 1];
     int rcnt = 0;
