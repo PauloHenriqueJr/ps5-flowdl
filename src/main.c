@@ -62,7 +62,7 @@ int main(void) {
     mkdir(FLOWDL_DATA_DIR, 0777);
     int bfd = open("/data/flowdl/boot.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (bfd >= 0) {
-        const char *m = "FlowDL v1.0.17 main() reached\n";
+        const char *m = "FlowDL v1.0.18 main() reached\n";
         write(bfd, m, strlen(m));
         close(bfd);
     }
@@ -99,8 +99,12 @@ int main(void) {
     ps5_notify("FlowDL ativo", toast_body);
 
     pthread_t th_worker, th_server;
-    pthread_create(&th_worker, NULL, engine_worker_thread, NULL);
-    pthread_create(&th_server, NULL, http_server_thread, NULL);
+    pthread_attr_t pattr;
+    pthread_attr_init(&pattr);
+    pthread_attr_setstacksize(&pattr, 512 * 1024);
+    pthread_create(&th_worker, &pattr, engine_worker_thread, NULL);
+    pthread_create(&th_server, &pattr, http_server_thread, NULL);
+    pthread_attr_destroy(&pattr);
 
     launcher_install_tile();
 

@@ -598,7 +598,7 @@ int catch_start(int dl_id, const char *page_url) {
     pthread_t th;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 128 * 1024);
+    pthread_attr_setstacksize(&attr, 512 * 1024);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&th, &attr, catch_worker, NULL) != 0) {
         pthread_mutex_lock(&g_catch_mtx);
