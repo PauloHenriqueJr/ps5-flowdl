@@ -14,10 +14,10 @@
       "version": "v1.1.0",
       "category": "Utilities",
       "group": "Utilities",
-      "checksum": "1a77450573bddbb8d6e95b61b460404c95ddda75aebfbe073361265c0145b955",
+      "checksum": "df5f3a0a108d1b1f451bb7a0022fadceaa085c99c3f8e69abd40e03a7404fdb7",
       "author": "PauloHenriqueJr",
       "port": 8135,
-      "icon_key": "c2999d282cca7ddbfd0267d548b758d7c14232fc5ade93d81983ca8f1fc1ae4d"
+      "icon_key": "251a8add51118640dab3c7ce303a3fdb2c56ce2b60c708aa1bf600540868b976"
     }
   ]
 }
