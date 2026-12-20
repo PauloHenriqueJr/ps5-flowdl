@@ -274,6 +274,14 @@
         <div class="col">
           <label for="debDir">Pasta de destino</label>
           <input id="debDir" type="text" value="/data/downloads">
+          <div class="chips">
+            <span class="chip" onclick="setFieldDir('debDir','/data/downloads')">/data/downloads</span>
+            <span class="chip" onclick="setFieldDir('debDir','/data/homebrew')">/data/homebrew</span>
+            <span class="chip" onclick="setFieldDir('debDir','/mnt/usb0')">/mnt/usb0</span>
+            <span class="chip" onclick="setFieldDir('debDir','/mnt/usb1')">/mnt/usb1</span>
+            <span class="chip" onclick="setFieldDir('debDir','/mnt/usb1/homebrew')">/mnt/usb1/homebrew</span>
+            <span class="chip" onclick="setFieldDir('debDir','/mnt/ext0')">/mnt/ext0</span>
+          </div>
         </div>
         <div class="col" style="max-width:190px;">
           <label for="debConns">Conex&otilde;es</label>
@@ -351,6 +359,14 @@
         <div class="col">
           <label for="setDir">Pasta padr&atilde;o</label>
           <input id="setDir" type="text" value="/data/downloads">
+          <div class="chips">
+            <span class="chip" onclick="setFieldDir('setDir','/data/downloads')">/data/downloads</span>
+            <span class="chip" onclick="setFieldDir('setDir','/data/homebrew')">/data/homebrew</span>
+            <span class="chip" onclick="setFieldDir('setDir','/mnt/usb0')">/mnt/usb0</span>
+            <span class="chip" onclick="setFieldDir('setDir','/mnt/usb1')">/mnt/usb1</span>
+            <span class="chip" onclick="setFieldDir('setDir','/mnt/usb1/homebrew')">/mnt/usb1/homebrew</span>
+            <span class="chip" onclick="setFieldDir('setDir','/mnt/ext0')">/mnt/ext0</span>
+          </div>
         </div>
         <div class="col">
           <label for="setNotify">Notifica&ccedil;&otilde;es no PS5</label>
@@ -572,6 +588,11 @@ function esc(s) {
 function setDir(d) {
   $('dlDir').value = d;
   updateModeHint();
+}
+function setFieldDir(id, d) {
+  var el = $(id);
+  if (el) el.value = d;
+  if (id === 'dlDir') updateModeHint();
 }
 function updateModeHint() {
   var d = $('dlDir').value || '';
