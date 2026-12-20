@@ -75,6 +75,7 @@ static void handle_get_status(int fd) {
     size_t pos = 0;
     pos += (size_t)snprintf(buf + pos, cap - pos,
         "{\"version\":\"%s\",\"ip\":\"%s\",\"port\":%d,\"active_id\":%d,"
+        "\"catch_active\":%s,\"catch_status\":\"%s\","
         "\"settings\":{"
           "\"default_dir\":\"%s\","
           "\"default_conns_internal\":%d,"
@@ -85,6 +86,7 @@ static void handle_get_status(int fd) {
         "},"
         "\"storage\":[",
         FLOWDL_VERSION, g_local_ip, FLOWDL_PORT, (int)g_active_dl_id,
+        catch_is_active() ? "true" : "false", catch_status_str(),
         dir_esc,
         g_settings.default_conns_internal,
         g_settings.default_conns_usb,
@@ -356,28 +358,6 @@ static void handle_post_debrid_download(int fd, const char *body) {
     send_json(fd, 200, resp);
 }
 
-static int ps5_open_browser(const char *url) {
-    static void *user_lib = NULL;
-    static void *sys_lib = NULL;
-    if (!user_lib) user_lib = dlopen("libSceUserService.sprx", RTLD_NOW | RTLD_LOCAL);
-    int (*init)(void *) = user_lib ? (int (*)(void *))dlsym(user_lib, "sceUserServiceInitialize") : NULL;
-    int (*term)(void) = user_lib ? (int (*)(void))dlsym(user_lib, "sceUserServiceTerminate") : NULL;
-    int (*launch)(const char *, void *) = (int (*)(const char *, void *))dlsym(RTLD_DEFAULT, "sceSystemServiceLaunchWebBrowser");
-    if (!launch) {
-        if (!sys_lib) sys_lib = dlopen("libSceSystemService.sprx", RTLD_NOW | RTLD_LOCAL);
-        if (sys_lib) launch = (int (*)(const char *, void *))dlsym(sys_lib, "sceSystemServiceLaunchWebBrowser");
-    }
-    if (!launch) {
-        log_msg("browser", "sceSystemServiceLaunchWebBrowser not found");
-        return -1;
-    }
-    int a = init ? init(NULL) : -1;
-    int b = launch(url, NULL);
-    if (a == 0 && term) term();
-    log_msg("browser", "opened %s (user=0x%08x launch=0x%08x)", url, (unsigned)a, (unsigned)b);
-    return b;
-}
-
 static void handle_post_open_browser(int fd, const char *body) {
     char url[MAX_URL_LEN] = "";
     if (json_get_string(body, "url", url, sizeof(url)) != 0 ||
@@ -385,7 +365,7 @@ static void handle_post_open_browser(int fd, const char *body) {
         send_json(fd, 400, "{\"error\":\"URL invalida para abrir no navegador.\"}");
         return;
     }
-    int rc = ps5_open_browser(url);
+    int rc = ps5_open_browser_url(url);
     if (rc != 0) {
         send_json(fd, 500, "{\"error\":\"Nao foi possivel abrir o navegador do PS5.\"}");
         return;
@@ -485,6 +465,9 @@ static void *handle_client(void *arg) {
         handle_post_download(fd, body);
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/open-browser") == 0) {
         handle_post_open_browser(fd, body);
+    } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/catch/cancel") == 0) {
+        catch_cancel();
+        send_json(fd, 200, "{\"ok\":true}");
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/settings") == 0) {
         handle_post_settings(fd, body);
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/shutdown") == 0) {

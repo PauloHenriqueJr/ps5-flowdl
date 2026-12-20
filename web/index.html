@@ -200,6 +200,15 @@
   </nav>
 
   <section id="tab-downloads">
+    <div id="catchBanner" class="card hide" style="border-color:#22b9eb;background:#0e2236;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:700;color:#22d3ee;">Capturando link direto no navegador do PS5...</div>
+          <div class="sub">Clique no bot&atilde;o Download na p&aacute;gina aberta na TV. O FlowDL vai detectar e iniciar o download automaticamente!</div>
+        </div>
+        <button class="btn warn sm" onclick="cancelCatch()">Cancelar captura</button>
+      </div>
+    </div>
     <div class="card">
       <label for="dlUrl">Link direto do arquivo (HTTP / HTTPS)</label>
       <input id="dlUrl" type="url" placeholder="https://servidor.com/arquivo.pkg">
@@ -657,6 +666,8 @@ function poll() {
       $('setNotify').value = data.settings.notify_toast ? 'true' : 'false';
       updateModeHint();
     }
+    var cbEl = $('catchBanner');
+    if (cbEl) cbEl.className = data.catch_active ? 'card' : 'card hide';
     renderStorage(data.storage || []);
     renderDownloads(data.downloads || []);
   });
@@ -749,6 +760,9 @@ function addDownload() {
 
 function act(id, action) {
   httpReq('POST', '/api/downloads/' + id + '/' + action, {}, function () { setTimeout(poll, 200); });
+}
+function cancelCatch() {
+  httpReq('POST', '/api/catch/cancel', {}, function () { setTimeout(poll, 200); });
 }
 function openInBrowser(url) {
   httpReq('POST', '/api/open-browser', { url: url }, function (st, txt) {

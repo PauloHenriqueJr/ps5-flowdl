@@ -961,6 +961,53 @@ int engine_http_post_form(const char *url, const char *auth_bearer,
     return 0;
 }
 
+bool engine_probe_is_file(const char *url, int *out_status, int64_t *out_size) {
+    if (out_status) *out_status = 0;
+    if (out_size) *out_size = -1;
+    char clean[MAX_URL_LEN];
+    strncpy(clean, url, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = '\0';
+    strip_url_fragment(clean);
+
+    int tmpl = create_http_template(true);
+    if (tmpl < 0) return false;
+    int req = sceHttp2CreateRequestWithURL(tmpl, "GET", clean, 0);
+    if (req < 0) { sceHttp2DeleteTemplate(tmpl); return false; }
+    sceHttp2AddRequestHeader(req, "Accept", "*/*", SCE_HTTP2_HEADER_OVERWRITE);
+    sceHttp2AddRequestHeader(req, "Range", "bytes=0-0", SCE_HTTP2_HEADER_OVERWRITE);
+
+    int sr = sceHttp2SendRequest(req, NULL, 0);
+    int st = 0;
+    if (sr < 0 || sceHttp2GetStatusCode(req, &st) < 0) {
+        sceHttp2DeleteRequest(req);
+        sceHttp2DeleteTemplate(tmpl);
+        return false;
+    }
+    if (out_status) *out_status = st;
+    if (st != 200 && st != 206) {
+        sceHttp2DeleteRequest(req);
+        sceHttp2DeleteTemplate(tmpl);
+        return false;
+    }
+    int cl_res = -1;
+    uint64_t cl_val = 0;
+    if (sceHttp2GetResponseContentLength(req, &cl_res, &cl_val) == 0 && cl_res == SCE_HTTP2_CONTENTLEN_EXIST) {
+        if (out_size) *out_size = (int64_t)cl_val;
+    }
+    char sniff[256];
+    int sn = sceHttp2ReadData(req, sniff, sizeof(sniff) - 1);
+    bool is_html = false;
+    if (sn > 0) {
+        sniff[sn] = '\0';
+        if (strcasestr(sniff, "<!doctype html") || strcasestr(sniff, "<html")) {
+            is_html = true;
+        }
+    }
+    sceHttp2DeleteRequest(req);
+    sceHttp2DeleteTemplate(tmpl);
+    return !is_html;
+}
+
 static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *referer,
                       int64_t *out_size, bool *out_ranges,
                       char *out_ct, size_t ct_sz,
@@ -1044,7 +1091,8 @@ static bool probe_url(int id, int tmpl, char *url, size_t url_sz, const char *re
                 if (idx >= 0) g_items[idx].active_req_id = -1;
                 pthread_mutex_unlock(&g_mutex);
                 sceHttp2DeleteRequest(req);
-                snprintf(out_err, err_sz, "O link abriu uma pagina HTML, nao um arquivo direto.");
+                snprintf(out_err, err_sz, "Pagina HTML detectada — abrindo navegador do PS5 para capturar o link direto.");
+                catch_start(id, url);
                 return false;
             }
         }

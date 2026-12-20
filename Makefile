@@ -5,11 +5,11 @@ export LLVM_CONFIG
 
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
-VERSION := 1.0.9
+VERSION := 1.0.10
 ELF := FlowDL_v$(VERSION).elf
 SHA := $(ELF).sha256
 
-SRCS := src/main.c src/util.c src/engine.c src/server.c src/launcher.c src/debrid.c
+SRCS := src/main.c src/util.c src/engine.c src/server.c src/launcher.c src/debrid.c src/catch.c
 CFLAGS := -O2 -Wall -Wextra -Isrc -D_GNU_SOURCE
 LDFLAGS := -lSceNet -lSceSsl -lSceHttp2 -lSceNotification -lSceAppInstUtil -lpthread
 
