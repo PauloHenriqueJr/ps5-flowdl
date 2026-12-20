@@ -8,7 +8,8 @@
 #include <sys/stat.h>
 
 int sceAppInstUtilInitialize(void);
-int sceAppInstUtilAppInstallTitleDir(const char *titleId, const char *installPath, void *reserved);
+int sceAppInstUtilAppInstallAll(void *);
+int sceAppInstUtilTerminate(void);
 
 static int write_raw_file(const char *path, const void *data, size_t len) {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -65,9 +66,10 @@ int launcher_install_tile(void) {
     if (err != 0) {
         log_msg("launcher", "sceAppInstUtilInitialize: 0x%x (continuing)", (unsigned)err);
     }
-    err = sceAppInstUtilAppInstallTitleDir(FLOWDL_TITLE_ID, "/user/app/", NULL);
+    err = sceAppInstUtilAppInstallAll(NULL);
+    sceAppInstUtilTerminate();
     if (err == 0) {
-        log_msg("launcher", "tile %s installed in Media tab (http://127.0.0.1:%d/)",
+        log_msg("launcher", "tile %s registered in Media tab (http://127.0.0.1:%d/)",
                 FLOWDL_TITLE_ID, FLOWDL_PORT);
     } else {
         log_msg("launcher", "tile %s register returned 0x%x (may already exist)",

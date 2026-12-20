@@ -2,6 +2,10 @@
 
 Todas as mudanças relevantes do **FlowDL** são documentadas aqui.
 
+## [v1.1.2] - 2026-12-19
+- Compatibilidade total de símbolos com PS5 FW 13.60 (`statfs`, `lseek`+`write`, IPv4 sem `inet_pton`/`inet_ntoa`, `sceAppInstUtilAppInstallAll`).
+- Breadcrumb imediato em `/data/flowdl/boot.txt` para diagnóstico de boot.
+
 ## [v1.1.1] - 2026-12-19
 - Correção crítica: migração de `libSceHttp.sprx` para **`libSceHttp2.sprx`** (mesma pilha usada pelo SaveHarbor), resolvendo o abort no carregamento antes de `main()` no PS5.
 

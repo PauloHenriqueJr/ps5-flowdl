@@ -5,6 +5,8 @@
 #include <string.h>
 #include <signal.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 DownloadItem    g_items[MAX_DOWNLOADS];
@@ -21,6 +23,14 @@ static void on_signal(int sig) {
 }
 
 int main(void) {
+    mkdir(FLOWDL_DATA_DIR, 0777);
+    int bfd = open("/data/flowdl/boot.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (bfd >= 0) {
+        const char *m = "FlowDL v1.1.2 main() reached\n";
+        write(bfd, m, strlen(m));
+        close(bfd);
+    }
+
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGPIPE, SIG_IGN);

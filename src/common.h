@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <pthread.h>
 
-#define FLOWDL_VERSION      "1.1.1"
+#define FLOWDL_VERSION      "1.1.2"
 #define FLOWDL_PORT         8135
 #define FLOWDL_TITLE_ID     "FLWD00001"
 #define FLOWDL_DATA_DIR     "/data/flowdl"

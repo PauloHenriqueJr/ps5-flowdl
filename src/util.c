@@ -10,7 +10,8 @@
 #include <time.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
+#include <sys/param.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -127,12 +128,12 @@ bool is_usb_path(const char *path) {
 }
 
 int get_disk_space(const char *path, int64_t *total_bytes, int64_t *free_bytes) {
-    struct statvfs st;
-    if (statvfs(path, &st) != 0) {
+    struct statfs st;
+    if (statfs(path, &st) != 0) {
         return -1;
     }
-    if (total_bytes) *total_bytes = (int64_t)st.f_blocks * (int64_t)st.f_frsize;
-    if (free_bytes)  *free_bytes  = (int64_t)st.f_bavail * (int64_t)st.f_frsize;
+    if (total_bytes) *total_bytes = (int64_t)st.f_blocks * (int64_t)st.f_bsize;
+    if (free_bytes)  *free_bytes  = (int64_t)st.f_bavail * (int64_t)st.f_bsize;
     return 0;
 }
 
@@ -355,15 +356,14 @@ void detect_local_ip(char *out, size_t out_sz) {
     memset(&dst, 0, sizeof(dst));
     dst.sin_family = AF_INET;
     dst.sin_port = htons(53);
-    inet_pton(AF_INET, "8.8.8.8", &dst.sin_addr);
+    dst.sin_addr.s_addr = htonl(0x08080808U); /* 8.8.8.8 without inet_pton */
     if (connect(fd, (struct sockaddr *)&dst, sizeof(dst)) == 0) {
         struct sockaddr_in local;
         socklen_t len = sizeof(local);
         if (getsockname(fd, (struct sockaddr *)&local, &len) == 0) {
-            const char *ip = inet_ntoa(local.sin_addr);
-            if (ip && strcmp(ip, "0.0.0.0") != 0) {
-                strncpy(out, ip, out_sz - 1);
-                out[out_sz - 1] = '\0';
+            unsigned char *b = (unsigned char *)&local.sin_addr.s_addr;
+            if (local.sin_addr.s_addr != 0) {
+                snprintf(out, out_sz, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
             }
         }
     }

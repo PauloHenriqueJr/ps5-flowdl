@@ -744,7 +744,8 @@ static void *segment_worker(void *arg) {
                 pthread_mutex_lock(&ctx->write_mtx);
                 size_t w = 0;
                 while (w < buf_used) {
-                    ssize_t wn = pwrite(ctx->fd, flush_buf + w, buf_used - w, (off_t)(buf_off + (int64_t)w));
+                    lseek(ctx->fd, (off_t)(buf_off + (int64_t)w), SEEK_SET);
+                    ssize_t wn = write(ctx->fd, flush_buf + w, buf_used - w);
                     if (wn <= 0) {
                         ctx->any_error = 1;
                         snprintf(ctx->first_err, sizeof(ctx->first_err),
@@ -771,7 +772,8 @@ static void *segment_worker(void *arg) {
             pthread_mutex_lock(&ctx->write_mtx);
             size_t w = 0;
             while (w < buf_used) {
-                ssize_t wn = pwrite(ctx->fd, flush_buf + w, buf_used - w, (off_t)(buf_off + (int64_t)w));
+                lseek(ctx->fd, (off_t)(buf_off + (int64_t)w), SEEK_SET);
+                ssize_t wn = write(ctx->fd, flush_buf + w, buf_used - w);
                 if (wn <= 0) {
                     ctx->any_error = 1;
                     snprintf(ctx->first_err, sizeof(ctx->first_err),
